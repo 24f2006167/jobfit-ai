@@ -1,6 +1,8 @@
+import io
 from typing import Optional
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, status
 from sqlalchemy.orm import Session
+import pypdf
 
 from app.database import get_db
 from app.models.user import User
@@ -40,4 +42,45 @@ def evaluate_resume_ats(
         )
 
     analysis_result = analyze_ats_compliance(raw_text, request.target_role)
+    return analysis_result
+
+@router.post("/upload-evaluate", response_model=ATSCheckResponse)
+async def upload_and_evaluate_resume_ats(
+    file: UploadFile = File(...),
+    target_role: Optional[str] = Form(None)
+):
+    if not file.filename.endswith((".pdf", ".txt")):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Only PDF (.pdf) and Text (.txt) files are supported."
+        )
+
+    content = await file.read()
+    raw_text = ""
+
+    if file.filename.endswith(".pdf"):
+        try:
+            pdf_file = io.BytesIO(content)
+            reader = pypdf.PdfReader(pdf_file)
+            extracted_pages = []
+            for page in reader.pages:
+                txt = page.extract_text()
+                if txt:
+                    extracted_pages.append(txt)
+            raw_text = "\n".join(extracted_pages).strip()
+        except Exception as e:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Could not parse PDF content: {str(e)}"
+            )
+    else:
+        raw_text = content.decode("utf-8", errors="ignore").strip()
+
+    if not raw_text:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Could not extract readable text from the uploaded resume."
+        )
+
+    analysis_result = analyze_ats_compliance(raw_text, target_role)
     return analysis_result

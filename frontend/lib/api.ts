@@ -152,3 +152,15 @@ export async function apiCheckAtsScore(payload: { resume_id?: number; raw_text?:
     body: JSON.stringify(payload),
   });
 }
+
+export async function apiUploadAndCheckAtsScore(file: File, target_role?: string) {
+  const formData = new FormData();
+  formData.append('file', file);
+  if (target_role) {
+    formData.append('target_role', target_role);
+  }
+  return request('/ats/upload-evaluate', {
+    method: 'POST',
+    body: formData,
+  });
+}
