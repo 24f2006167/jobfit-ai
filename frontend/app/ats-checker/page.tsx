@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { useRouter } from 'next/navigation';
+import Link from 'next/link';
 import { 
   apiListResumes, 
   apiCheckAtsScore, 
@@ -17,8 +17,6 @@ import {
   Upload, 
   Target, 
   Zap, 
-  Layers, 
-  TrendingUp, 
   ShieldCheck,
   ArrowRight,
   RefreshCw,
@@ -26,7 +24,8 @@ import {
   Phone,
   Linkedin,
   Github,
-  Globe
+  Globe,
+  LogIn
 } from 'lucide-react';
 
 interface ResumeItem {
@@ -69,24 +68,28 @@ interface ATSResult {
 }
 
 export default function ATSCheckerPage() {
-  const router = useRouter();
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [resumes, setResumes] = useState<ResumeItem[]>([]);
   const [selectedResumeId, setSelectedResumeId] = useState<number | null>(null);
   const [rawResumeText, setRawResumeText] = useState('');
   const [targetRole, setTargetRole] = useState('');
-  const [activeInputTab, setActiveInputTab] = useState<'saved' | 'paste' | 'upload'>('saved');
+  const [activeInputTab, setActiveInputTab] = useState<'saved' | 'paste' | 'upload'>('paste');
   const [loading, setLoading] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [result, setResult] = useState<ATSResult | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!getAuthToken()) {
-      router.push('/login');
-      return;
+    const token = getAuthToken();
+    if (token) {
+      setIsAuthenticated(true);
+      loadResumes();
+      setActiveInputTab('saved');
+    } else {
+      setIsAuthenticated(false);
+      setActiveInputTab('paste');
     }
-    loadResumes();
-  }, [router]);
+  }, []);
 
   const loadResumes = async () => {
     try {
@@ -96,7 +99,7 @@ export default function ATSCheckerPage() {
         setSelectedResumeId(data[0].id);
       }
     } catch (err: any) {
-      console.error('Failed to load resumes:', err);
+      console.log('User not logged in or failed to load resumes');
     }
   };
 
@@ -104,17 +107,38 @@ export default function ATSCheckerPage() {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    setUploading(true);
     setError(null);
-    try {
-      const uploaded = await apiUploadResume(file);
-      await loadResumes();
-      setSelectedResumeId(uploaded.id);
-      setActiveInputTab('saved');
-    } catch (err: any) {
-      setError(err.message || 'Failed to upload resume file.');
-    } finally {
-      setUploading(false);
+
+    // If text file, read text directly into state so guests can check without login
+    if (file.name.endsWith('.txt')) {
+      const reader = new FileReader();
+      reader.onload = (event) => {
+        const text = event.target?.result as string;
+        if (text) {
+          setRawResumeText(text);
+          setActiveInputTab('paste');
+        }
+      };
+      reader.readAsText(file);
+      return;
+    }
+
+    // If PDF and logged in, upload via backend
+    if (isAuthenticated) {
+      setUploading(true);
+      try {
+        const uploaded = await apiUploadResume(file);
+        await loadResumes();
+        setSelectedResumeId(uploaded.id);
+        setActiveInputTab('saved');
+      } catch (err: any) {
+        setError(err.message || 'Failed to upload resume file.');
+      } finally {
+        setUploading(false);
+      }
+    } else {
+      setError('To upload and parse PDF files automatically, please log in. Or paste your resume text directly in the Paste Text tab below for instant ATS analysis!');
+      setActiveInputTab('paste');
     }
   };
 
@@ -128,12 +152,12 @@ export default function ATSCheckerPage() {
 
       if (activeInputTab === 'saved') {
         if (!selectedResumeId) {
-          throw new Error('Please select a saved resume or upload a new one.');
+          throw new Error('Please select a saved resume or paste your resume text.');
         }
         payload.resume_id = selectedResumeId;
       } else {
         if (!rawResumeText.trim()) {
-          throw new Error('Please paste your resume text to evaluate.');
+          throw new Error('Please paste your resume text or select an uploaded resume.');
         }
         payload.raw_text = rawResumeText;
       }
@@ -154,17 +178,10 @@ export default function ATSCheckerPage() {
     return 'text-rose-400 border-rose-500/30 bg-rose-500/10';
   };
 
-  const getScoreGradient = (score: number) => {
-    if (score >= 80) return 'from-emerald-500 to-teal-400';
-    if (score >= 60) return 'from-blue-500 to-cyan-400';
-    if (score >= 45) return 'from-amber-500 to-orange-400';
-    return 'from-rose-500 to-red-400';
-  };
-
   return (
-    <div className="min-h-screen py-10 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto space-y-8">
+    <div className="min-h-screen py-8 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto space-y-8">
       {/* Header */}
-      <div className="text-center space-y-3">
+      <div className="text-center space-y-3 pt-2">
         <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs font-semibold uppercase tracking-wider">
           <Sparkles className="w-3.5 h-3.5" />
           ATS Diagnostic Engine v2.0
@@ -176,6 +193,18 @@ export default function ATSCheckerPage() {
           Scan your resume against modern tech recruiting algorithms (Taleo, Greenhouse, Lever). Audit impact metrics, section formatting, and keywords to guarantee 90%+ pass rates.
         </p>
       </div>
+
+      {!isAuthenticated && (
+        <div className="p-3.5 rounded-xl bg-blue-500/10 border border-blue-500/20 text-blue-300 text-xs flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <Sparkles className="w-4 h-4 text-blue-400 shrink-0" />
+            <span>You are using Guest ATS Scanner mode. Paste any resume text to get an instant breakdown!</span>
+          </div>
+          <Link href="/login" className="px-3 py-1 bg-blue-600 hover:bg-blue-500 text-white rounded-lg font-medium inline-flex items-center gap-1 shrink-0 transition-colors">
+            <LogIn className="w-3 h-3" /> Log In
+          </Link>
+        </div>
+      )}
 
       {error && (
         <div className="p-4 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-300 text-sm flex items-center gap-3">
@@ -194,16 +223,18 @@ export default function ATSCheckerPage() {
               Resume Source
             </h2>
             <div className="flex gap-1 p-1 bg-slate-950 rounded-lg border border-slate-800 text-xs">
-              <button
-                onClick={() => setActiveInputTab('saved')}
-                className={`px-3 py-1 rounded-md transition-colors ${
-                  activeInputTab === 'saved'
-                    ? 'bg-blue-600 text-white font-medium shadow-sm'
-                    : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                Saved
-              </button>
+              {isAuthenticated && (
+                <button
+                  onClick={() => setActiveInputTab('saved')}
+                  className={`px-3 py-1 rounded-md transition-colors ${
+                    activeInputTab === 'saved'
+                      ? 'bg-blue-600 text-white font-medium shadow-sm'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  Saved
+                </button>
+              )}
               <button
                 onClick={() => setActiveInputTab('paste')}
                 className={`px-3 py-1 rounded-md transition-colors ${
@@ -228,7 +259,7 @@ export default function ATSCheckerPage() {
           </div>
 
           {/* Tab 1: Saved Resumes */}
-          {activeInputTab === 'saved' && (
+          {activeInputTab === 'saved' && isAuthenticated && (
             <div className="space-y-4">
               <label className="block text-xs font-semibold text-slate-400 uppercase tracking-wider">
                 Select from Ingested Resumes
@@ -278,7 +309,7 @@ export default function ATSCheckerPage() {
               <textarea
                 value={rawResumeText}
                 onChange={(e) => setRawResumeText(e.target.value)}
-                placeholder="Paste the full text of your resume here (Contact, Experience, Skills, Education)..."
+                placeholder="Paste the full text of your resume here (Contact info, Work experience bullet points, Education, Skills)..."
                 rows={10}
                 className="w-full bg-slate-950 border border-slate-800 rounded-xl p-3.5 text-sm text-slate-200 placeholder-slate-600 focus:outline-none focus:border-emerald-500 transition-colors"
               />
@@ -289,14 +320,14 @@ export default function ATSCheckerPage() {
           {activeInputTab === 'upload' && (
             <div className="space-y-3">
               <label className="block text-xs font-semibold text-slate-400 uppercase tracking-wider">
-                Upload New Resume (PDF / TXT)
+                Upload Resume File (PDF / TXT)
               </label>
               <label className="flex flex-col items-center justify-center p-8 border-2 border-dashed border-slate-800 hover:border-emerald-500/60 rounded-xl cursor-pointer bg-slate-950/40 transition-colors">
                 <Upload className="w-8 h-8 text-emerald-400 mb-2 animate-bounce" />
                 <span className="text-sm font-medium text-slate-300">
-                  {uploading ? 'Processing & Extracting...' : 'Click to browse or drag file here'}
+                  {uploading ? 'Uploading & Parsing PDF...' : 'Click to browse or drop file here'}
                 </span>
-                <span className="text-xs text-slate-500 mt-1">Accepts PDF (.pdf) or Plain Text (.txt)</span>
+                <span className="text-xs text-slate-500 mt-1">Supports PDF (.pdf) and Plain Text (.txt)</span>
                 <input
                   type="file"
                   accept=".pdf,.txt"
@@ -352,7 +383,7 @@ export default function ATSCheckerPage() {
               <div className="space-y-1">
                 <h3 className="text-lg font-bold text-white">Ready for Instant ATS Audit</h3>
                 <p className="text-slate-400 text-sm max-w-md mx-auto">
-                  Select or upload your resume on the left and click <strong>Analyze ATS Score</strong> to get an immediate metric-by-metric breakdown.
+                  Paste your resume text or select an uploaded resume on the left, then click <strong>Analyze ATS Score</strong> to get an immediate metric-by-metric breakdown.
                 </p>
               </div>
             </div>
@@ -478,7 +509,7 @@ export default function ATSCheckerPage() {
                 </div>
               )}
 
-              {/* Bullet Point Enhancer Studio (Google XYZ formula) */}
+              {/* Bullet Point Enhancer Studio */}
               {result.sample_improvements.length > 0 && (
                 <div className="bg-slate-900/60 border border-slate-800 rounded-xl p-5 space-y-4">
                   <div className="flex items-center justify-between">
