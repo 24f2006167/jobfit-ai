@@ -4,7 +4,7 @@ import uvicorn
 
 from app.config import settings
 from app.database import engine, Base
-from app.routers import auth, resumes, jobs, matches, projects
+from app.routers import auth, resumes, jobs, matches, projects, ats
 
 # Create database tables automatically
 Base.metadata.create_all(bind=engine)
@@ -29,6 +29,7 @@ app.include_router(resumes.router)
 app.include_router(jobs.router)
 app.include_router(matches.router)
 app.include_router(projects.router)
+app.include_router(ats.router)
 
 @app.get("/health", tags=["system"])
 def health_check():

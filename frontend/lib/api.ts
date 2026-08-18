@@ -145,3 +145,10 @@ export async function apiGetMatch(match_id: number) {
 export async function apiListMatches() {
   return request('/matches');
 }
+
+export async function apiCheckAtsScore(payload: { resume_id?: number; raw_text?: string; target_role?: string }) {
+  return request('/ats/evaluate', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}

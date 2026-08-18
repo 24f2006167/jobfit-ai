@@ -47,6 +47,17 @@ export default function Navbar() {
                   Dashboard
                 </Link>
                 <Link
+                  href="/ats-checker"
+                  className={`flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-sm font-medium transition-colors ${
+                    pathname === '/ats-checker'
+                      ? 'bg-emerald-600/10 text-emerald-400 border border-emerald-500/20'
+                      : 'text-slate-300 hover:text-white hover:bg-slate-800/50'
+                  }`}
+                >
+                  <span className="flex h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
+                  📊 ATS Checker
+                </Link>
+                <Link
                   href="/projects"
                   className={`flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-sm font-medium transition-colors ${
                     pathname === '/projects'
