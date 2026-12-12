@@ -1,6 +1,7 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, field_validator
 from typing import Optional
 from datetime import datetime
+from urllib.parse import urlparse
 
 class JobCreate(BaseModel):
     title: str
@@ -14,6 +15,19 @@ class JobCreate(BaseModel):
     post_date: Optional[datetime] = None
     end_date: Optional[datetime] = None
     is_active: Optional[bool] = True
+
+    @field_validator("url")
+    @classmethod
+    def validate_safe_url(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        cleaned = v.strip()
+        if not cleaned:
+            return None
+        parsed = urlparse(cleaned)
+        if parsed.scheme.lower() not in ("http", "https") or not parsed.netloc:
+            raise ValueError("Job URL must start with http:// or https://")
+        return cleaned
 
 class JobResponse(BaseModel):
     id: int
@@ -30,5 +44,4 @@ class JobResponse(BaseModel):
     is_active: bool = True
     created_at: datetime
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)

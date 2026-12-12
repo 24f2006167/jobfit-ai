@@ -1,1 +1,0 @@
-Senior Software Developer specializing in Python, FastAPI, Docker, and PostgreSQL database optimizations.

@@ -5,38 +5,49 @@ from typing import Tuple, List, Dict, Any
 from app.config import settings
 
 def extract_skills_from_text(text: str) -> List[str]:
-    """Extract common tech & domain skills using regex patterns."""
+    """Extract common tech & domain skills using boundary-safe regex patterns."""
     common_keywords = [
         "python", "javascript", "typescript", "react", "next.js", "node.js", "express",
         "fastapi", "flask", "django", "sql", "postgresql", "mysql", "mongodb", "redis",
-        "docker", "kubernetes", "aws", "gcp", "azure", "ci/cd", "git", "rest api",
-        "graphql", "microservices", "unit testing", "system design", "html", "css",
-        "tailwind", "celery", "rq", "pandas", "numpy", "machine learning", "deep learning",
-        "agile", "scrum", "c++", "java", "golang", "rust", "linux", "bash"
+        "docker", "kubernetes", "terraform", "aws", "gcp", "azure", "ci/cd", "git",
+        "rest api", "graphql", "microservices", "unit testing", "system design", "html", "css",
+        "tailwind", "celery", "rq", "pandas", "numpy", "scikit-learn", "pytorch", "tensorflow",
+        "nlp", "machine learning", "deep learning", "rag", "langchain", "kafka", "spark",
+        "agile", "scrum", "c++", "java", "golang", "go", "rust", "linux", "bash", "prometheus", "grafana"
     ]
     text_lower = text.lower()
-    return [kw for kw in common_keywords if re.search(r'\b' + re.escape(kw) + r'\b', text_lower)]
+    found = []
+    for kw in common_keywords:
+        pattern = r'(?<![a-z0-9])' + re.escape(kw) + r'(?![a-z0-9])'
+        if re.search(pattern, text_lower):
+            found.append(kw)
+    return found
 
 PROJECT_TEMPLATES = [
     {
-        "title": "Real-time Async Task Pipeline with Redis & Celery",
+        "title": "Real-time Async Task Pipeline with Redis & Worker Pools",
         "description": "Build a background queue processing system handling high-throughput PDF parsing, vector embedding generation, and status callbacks.",
-        "tech_stack": ["Python", "FastAPI", "Redis", "Celery", "Docker"]
+        "tech_stack": ["Python", "FastAPI", "Redis", "RQ", "Docker"]
     },
     {
-        "title": "Full-Stack Dashboard with Next.js & PostgreSQL",
+        "title": "Full-Stack Analytics Dashboard with Next.js & PostgreSQL",
         "description": "Implement a responsive analytics dashboard with server-side rendering, JWT auth, and interactive charts.",
         "tech_stack": ["Next.js", "React", "TypeScript", "PostgreSQL", "Tailwind CSS"]
     },
     {
         "title": "Microservices Auth & Token Lifecycle Gateway",
         "description": "Engineered secure API gateway providing OAuth2 Bearer token authentication, rate limiting, and password hashing.",
-        "tech_stack": ["Python", "FastAPI", "JWT", "Bcrypt", "Docker"]
+        "tech_stack": ["Python", "FastAPI", "JWT", "Redis", "Docker"]
     },
     {
         "title": "Semantic Vector Search Engine with pgvector",
         "description": "Create a hybrid BM25 + Vector similarity search service using Reciprocal Rank Fusion for fast semantic document retrieval.",
-        "tech_stack": ["Python", "pgvector", "PostgreSQL", "Rank-BM25", "NumPy"]
+        "tech_stack": ["Python", "PostgreSQL", "NumPy", "FastAPI", "Docker"]
+    },
+    {
+        "title": "Kubernetes Observability & Zero-Downtime CI/CD Platform",
+        "description": "Automate containerized microservice deployments with Helm, Terraform, GitHub Actions, and Prometheus alerting.",
+        "tech_stack": ["Kubernetes", "Docker", "Terraform", "CI/CD", "AWS"]
     }
 ]
 
@@ -56,8 +67,14 @@ def generate_fallback_analysis(resume_text: str, job_text: str, match_score: flo
     matched_str = ", ".join(matched[:5]) if matched else "core programming background"
     missing_str = ", ".join(missing[:5])
 
-    # Select top 2 project recommendations relevant to missing skills
-    recommended_projects = PROJECT_TEMPLATES[:2]
+    # Score templates by overlap with missing skills
+    missing_lower = {m.lower() for m in missing}
+    scored_templates = sorted(
+        PROJECT_TEMPLATES,
+        key=lambda t: sum(1 for tech in t["tech_stack"] if tech.lower() in missing_lower),
+        reverse=True,
+    )
+    recommended_projects = scored_templates[:2]
 
     explanation = (
         f"Based on our hybrid retrieval analysis, your resume matches {match_score}% of the target job requirements.\n\n"

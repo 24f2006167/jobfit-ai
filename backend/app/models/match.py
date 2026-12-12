@@ -22,7 +22,7 @@ class Match(Base):
     explanation = Column(Text, nullable=True)
     status = Column(String, default="PENDING")  # PENDING, PROCESSING, COMPLETED, FAILED
     error_message = Column(Text, nullable=True)
-    created_at = Column(DateTime, default=datetime.datetime.utcnow)
+    created_at = Column(DateTime, default=lambda: datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None))
 
     user = relationship("User", back_populates="matches")
     resume = relationship("Resume", back_populates="matches")

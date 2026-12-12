@@ -12,7 +12,7 @@ class Resume(Base):
     file_path = Column(String, nullable=True)
     raw_text = Column(Text, nullable=False)
     parsed_json = Column(JSON, nullable=True)
-    uploaded_at = Column(DateTime, default=datetime.datetime.utcnow)
+    uploaded_at = Column(DateTime, default=lambda: datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None))
 
     user = relationship("User", back_populates="resumes")
     matches = relationship("Match", back_populates="resume", cascade="all, delete-orphan")

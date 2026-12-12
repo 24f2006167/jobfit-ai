@@ -1,11 +1,59 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useParams, useRouter } from 'next/navigation';
-import { apiGetMatch, apiGetProjectBlueprint, apiRegenerateProjects, getAuthToken } from '@/lib/api';
-import ProjectBlueprintModal from '@/components/ProjectBlueprintModal';
-import { Sparkles, CheckCircle2, AlertTriangle, FileText, Briefcase, RefreshCw, ArrowLeft, Lightbulb, Target, ShieldCheck, Code, Copy, Check, Dices, BookOpen } from 'lucide-react';
 import Link from 'next/link';
+import { motion, AnimatePresence } from 'framer-motion';
+import { AnimatedNumber, EASE_EDITORIAL } from '@/components/MotionProvider';
+import {
+  apiGetMatch,
+  apiGetProjectBlueprint,
+  apiRegenerateProjects,
+  getAuthToken,
+  isSafeHttpUrl,
+} from '@/lib/api';
+import ProjectBlueprintModal from '@/components/ProjectBlueprintModal';
+import {
+  AlertTriangle,
+  FileText,
+  RefreshCw,
+  ArrowLeft,
+  Target,
+  ShieldCheck,
+  Code2,
+  Copy,
+  Check,
+  BookOpen,
+  ExternalLink,
+  Shuffle,
+  CheckCircle2,
+} from 'lucide-react';
+
+function renderStructuredExplanation(text: string) {
+  const paragraphs = text
+    .split(/\n\s*\n/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+
+  return paragraphs.map((para, idx) => {
+    const match = para.match(/^\*\*(.+?)\*\*\s*([\s\S]*)$/);
+    if (match) {
+      return (
+        <div key={idx} className="panel-well p-4 space-y-1.5">
+          <h4 className="text-xs font-semibold uppercase tracking-wider text-teal-400">
+            {match[1].replace(/:$/, '')}
+          </h4>
+          <p className="text-sm text-zinc-300 leading-relaxed">{match[2]}</p>
+        </div>
+      );
+    }
+    return (
+      <p key={idx} className="text-sm text-zinc-300 leading-relaxed">
+        {para.replace(/\*\*/g, '')}
+      </p>
+    );
+  });
+}
 
 export default function MatchDetailPage() {
   const params = useParams();
@@ -17,43 +65,55 @@ export default function MatchDetailPage() {
   const [error, setError] = useState('');
   const [copied, setCopied] = useState(false);
 
-  // Dynamic Projects State
   const [projectsList, setProjectsList] = useState<any[]>([]);
   const [regeneratingProjects, setRegeneratingProjects] = useState(false);
-
-  // Blueprint Modal State
   const [selectedBlueprint, setSelectedBlueprint] = useState<any>(null);
   const [loadingBlueprint, setLoadingBlueprint] = useState<string | null>(null);
+
+  const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   useEffect(() => {
     if (!getAuthToken()) {
       router.push('/login');
       return;
     }
-
     if (!matchId) return;
 
-    fetchMatch();
-    const interval = setInterval(() => {
-      fetchMatch();
-    }, 2500);
+    const pollMatch = async () => {
+      try {
+        const data = await apiGetMatch(matchId);
+        setMatchData(data);
+        if (data.recommended_projects?.length > 0) {
+          setProjectsList((prev) => (prev.length === 0 ? data.recommended_projects : prev));
+        }
+        setLoading(false);
 
-    return () => clearInterval(interval);
-  }, [matchId, router]);
-
-  const fetchMatch = async () => {
-    try {
-      const data = await apiGetMatch(matchId);
-      setMatchData(data);
-      if (data.recommended_projects?.length > 0 && projectsList.length === 0) {
-        setProjectsList(data.recommended_projects);
+        if (data.status === 'COMPLETED' || data.status === 'FAILED') {
+          if (intervalRef.current) {
+            clearInterval(intervalRef.current);
+            intervalRef.current = null;
+          }
+        }
+      } catch (err: any) {
+        setError(err.message || 'Failed to load match record.');
+        setLoading(false);
+        if (intervalRef.current) {
+          clearInterval(intervalRef.current);
+          intervalRef.current = null;
+        }
       }
-      setLoading(false);
-    } catch (err: any) {
-      setError(err.message || 'Failed to load match record');
-      setLoading(false);
-    }
-  };
+    };
+
+    pollMatch();
+    intervalRef.current = setInterval(pollMatch, 2000);
+
+    return () => {
+      if (intervalRef.current) {
+        clearInterval(intervalRef.current);
+        intervalRef.current = null;
+      }
+    };
+  }, [matchId, router]);
 
   const handleRegenerateProjects = async () => {
     if (!matchData?.resume_id || !matchData?.job_id) return;
@@ -71,7 +131,11 @@ export default function MatchDetailPage() {
   const handleViewBlueprint = async (proj: any) => {
     setLoadingBlueprint(proj.title);
     try {
-      const blueprint = await apiGetProjectBlueprint(proj.title, proj.description, proj.tech_stack || []);
+      const blueprint = await apiGetProjectBlueprint(
+        proj.title,
+        proj.description,
+        proj.tech_stack || []
+      );
       setSelectedBlueprint(blueprint);
     } catch (e) {
       console.error('Failed to generate blueprint:', e);
@@ -82,24 +146,34 @@ export default function MatchDetailPage() {
 
   const copyReportToClipboard = () => {
     if (!matchData) return;
-    const text = `JobFit AI Analysis Report: ${matchData.job?.title}\nOverall Fit: ${matchData.score}%\nATS Score: ${matchData.ats_score}%\n\nMissing Skills:\n${(matchData.missing_skills || []).join(', ')}\n\nExplanation:\n${matchData.explanation}`;
+    const text = `JobFit Match Report: ${matchData.job?.title || 'Role'}
+Company: ${matchData.job?.company || 'N/A'}
+Match Score: ${matchData.score ?? 0}%
+ATS Compatibility: ${matchData.ats_score ?? 0}%
+
+Missing Skills:
+${(matchData.missing_skills || []).join(', ') || 'None'}
+
+Summary:
+${(matchData.explanation || '').replace(/\*\*/g, '')}`;
     navigator.clipboard.writeText(text);
     setCopied(true);
-    setTimeout(() => setCopied(false), 2500);
+    setTimeout(() => setCopied(false), 2200);
   };
 
-  const getScoreColor = (score: number | null) => {
-    if (!score) return 'text-slate-400 border-slate-700';
-    if (score >= 75) return 'text-emerald-400 border-emerald-500/50 shadow-emerald-500/20';
-    if (score >= 50) return 'text-amber-400 border-amber-500/50 shadow-amber-500/20';
-    return 'text-rose-400 border-rose-500/50 shadow-rose-500/20';
+  const getScoreAccent = (value: number) => {
+    if (value >= 75) return { text: 'text-emerald-400', stroke: '#10b981' };
+    if (value >= 50) return { text: 'text-teal-400', stroke: '#14b8a6' };
+    return { text: 'text-rose-400', stroke: '#f43f5e' };
   };
 
   if (loading && !matchData) {
     return (
-      <div className="flex flex-col items-center justify-center py-20 space-y-4">
-        <RefreshCw className="w-10 h-10 text-blue-500 animate-spin" />
-        <p className="text-slate-400 text-sm">Generating 360° Match & ATS Compatibility Report...</p>
+      <div className="panel-card p-16 text-center space-y-3 max-w-2xl mx-auto">
+        <RefreshCw className="w-7 h-7 text-teal-400 animate-spin mx-auto" />
+        <p className="text-sm text-zinc-400">
+          Computing hybrid match score, skill gaps, and ATS diagnostics...
+        </p>
       </div>
     );
   }
@@ -107,264 +181,332 @@ export default function MatchDetailPage() {
   if (error || !matchData) {
     return (
       <div className="max-w-xl mx-auto py-12 text-center space-y-4">
-        <div className="p-4 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-400 text-sm">
+        <div className="p-4 rounded-lg bg-rose-500/10 border border-rose-500/25 text-rose-300 text-sm">
           {error || 'Match record not found.'}
         </div>
-        <Link href="/dashboard" className="inline-flex items-center gap-2 text-sm text-blue-400 hover:underline">
-          <ArrowLeft className="w-4 h-4" /> Back to Dashboard
+        <Link href="/dashboard" className="btn-secondary text-xs">
+          <ArrowLeft className="w-4 h-4" />
+          Back to Workspace
         </Link>
       </div>
     );
   }
 
   const isProcessing = matchData.status === 'PENDING' || matchData.status === 'PROCESSING';
+  const isFailed = matchData.status === 'FAILED';
   const score = matchData.score ?? 0;
   const atsScore = matchData.ats_score ?? score;
   const missingSkills = matchData.missing_skills || [];
-  const displayProjects = projectsList.length > 0 ? projectsList : (matchData.recommended_projects || []);
+  const displayProjects =
+    projectsList.length > 0 ? projectsList : matchData.recommended_projects || [];
   const breakdown = matchData.score_breakdown || {
     skills_match: score,
-    keyword_density: Math.min(score * 1.1, 95),
-    impact_metrics: 80,
-    tool_alignment: score
+    keyword_density: Math.min(score * 1.05, 95),
+    impact_metrics: 60,
+    tool_alignment: score,
   };
 
-  return (
-    <div className="space-y-8 max-w-5xl mx-auto">
-      {/* Master Blueprint Modal */}
-      {selectedBlueprint && (
-        <ProjectBlueprintModal
-          blueprint={selectedBlueprint}
-          onClose={() => setSelectedBlueprint(null)}
-        />
-      )}
+  const matchAccent = getScoreAccent(score);
+  const atsAccent = getScoreAccent(atsScore);
 
-      {/* Top Header Navigation */}
-      <div className="flex items-center justify-between">
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 10 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.3, ease: EASE_EDITORIAL }}
+      className="space-y-7 max-w-5xl mx-auto"
+    >
+      <AnimatePresence>
+        {selectedBlueprint && (
+          <ProjectBlueprintModal
+            blueprint={selectedBlueprint}
+            onClose={() => setSelectedBlueprint(null)}
+          />
+        )}
+      </AnimatePresence>
+
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <Link
           href="/dashboard"
-          className="inline-flex items-center gap-2 text-sm text-slate-400 hover:text-white transition-colors"
+          className="inline-flex items-center gap-2 text-sm font-medium text-zinc-400 hover:text-white transition-colors"
         >
           <ArrowLeft className="w-4 h-4" />
-          Back to Dashboard
+          Back to Workspace
         </Link>
 
-        <div className="flex items-center gap-3">
-          <button
-            onClick={copyReportToClipboard}
-            className="px-3.5 py-1.5 rounded-xl bg-slate-900 border border-slate-800 text-xs font-medium text-slate-300 hover:text-white transition-colors flex items-center gap-1.5"
-          >
-            {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-            {copied ? 'Report Copied!' : 'Copy Full Report'}
-          </button>
-
+        <div className="flex items-center gap-2.5">
           {isProcessing && (
-            <div className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-amber-500/10 border border-amber-500/20 text-amber-400 text-xs font-medium animate-pulse">
+            <span className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-amber-500/10 border border-amber-500/25 text-amber-300 text-xs font-medium">
               <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-              Analyzing in background...
-            </div>
+              Processing match...
+            </span>
           )}
+          <button
+            type="button"
+            onClick={copyReportToClipboard}
+            className="btn-secondary py-1.5 px-3.5 text-xs"
+          >
+            {copied ? (
+              <>
+                <Check className="w-3.5 h-3.5 text-emerald-400" />
+                Copied Report
+              </>
+            ) : (
+              <>
+                <Copy className="w-3.5 h-3.5" />
+                Copy Report
+              </>
+            )}
+          </button>
         </div>
       </div>
 
-      {/* Target Position Info Banner */}
-      <div className="glass-panel p-6 rounded-3xl border border-slate-800 flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div className="space-y-1">
-          <div className="flex items-center gap-2">
-            <span className="px-2.5 py-0.5 rounded-full bg-blue-500/10 border border-blue-500/20 text-blue-400 text-[11px] font-bold">
-              {matchData.strength_rating || 'Precision Analysis'}
+      {isFailed && (
+        <div className="p-4 rounded-lg bg-rose-500/10 border border-rose-500/25 text-rose-300 text-sm flex items-center gap-2.5">
+          <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
+          <span>
+            Analysis failed: {matchData.error_message || 'Unexpected processing error.'}
+          </span>
+        </div>
+      )}
+
+      <div className="panel-card p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div className="space-y-1.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="px-2.5 py-0.5 rounded-md bg-teal-500/10 border border-teal-500/25 text-teal-300 text-xs font-semibold">
+              {matchData.strength_rating || 'Match Analysis'}
             </span>
-            {matchData.job?.is_active && (
-              <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-[11px] font-bold">
-                🟢 LIVE OPENING
+            {matchData.job?.source && (
+              <span className="px-2.5 py-0.5 rounded-md bg-carbon-850 border border-carbon-700 text-zinc-300 text-xs font-medium">
+                {matchData.job.source}
               </span>
             )}
           </div>
-          <h1 className="text-2xl font-extrabold text-white">{matchData.job?.title || 'Target Job'}</h1>
-          <p className="text-xs text-slate-400 font-semibold">{matchData.job?.company || 'Company'} • {matchData.job?.location || 'Remote'}</p>
+          <h1 className="text-xl sm:text-2xl font-bold text-white tracking-tight">
+            {matchData.job?.title || 'Target Role'}
+          </h1>
+          <p className="text-xs text-zinc-400 font-medium">
+            {matchData.job?.company || 'Company'} · {matchData.job?.location || 'Remote'}
+          </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-4 text-xs text-slate-400">
-          <div className="flex items-center gap-1.5">
-            <FileText className="w-4 h-4 text-blue-400" />
-            <span className="truncate max-w-[180px]">{matchData.resume?.filename || 'Resume'}</span>
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="flex items-center gap-2 px-3 py-1.5 panel-well text-xs text-zinc-300">
+            <FileText className="w-3.5 h-3.5 text-teal-400" />
+            <span className="truncate max-w-[180px] font-medium">
+              {matchData.resume?.filename || 'Resume'}
+            </span>
           </div>
-          {matchData.job?.url && (
+          {isSafeHttpUrl(matchData.job?.url) && (
             <a
               href={matchData.job.url}
               target="_blank"
               rel="noopener noreferrer"
-              className="px-3 py-1.5 rounded-xl bg-indigo-600/20 border border-indigo-500/30 text-indigo-300 hover:text-white font-medium flex items-center gap-1 transition-colors"
+              className="btn-primary py-2 px-3.5 text-xs"
             >
-              Apply on Official Site
+              Official Job Post
+              <ExternalLink className="w-3.5 h-3.5" />
             </a>
           )}
         </div>
       </div>
 
-      {/* Dual Gauges Section */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-        {/* Match Score Gauge */}
-        <div className="glass-panel p-8 rounded-3xl flex flex-col items-center justify-center text-center space-y-4 border border-slate-800">
-          <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider">Overall Resume Job Match</h3>
-          
-          <div className={`relative w-44 h-44 rounded-full border-8 flex items-center justify-center shadow-2xl transition-all ${getScoreColor(score)}`}>
-            <div className="text-center">
-              <span className="text-5xl font-extrabold tracking-tight text-white">
-                {isProcessing ? '--' : Math.round(score)}
-              </span>
-              <span className="text-xl font-bold text-slate-400">%</span>
-              <p className="text-xs font-medium text-slate-400 uppercase tracking-widest mt-1">
-                {isProcessing ? 'Processing' : score >= 75 ? 'Strong Match' : score >= 50 ? 'Moderate Fit' : 'Needs Work'}
-              </p>
-            </div>
-          </div>
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        {[
+          {
+            title: 'Hybrid Role Match Score',
+            subtitle: 'BM25 + 256-dim TF-IDF vectors + RRF',
+            value: score,
+            accent: matchAccent,
+            statusLabel: isProcessing
+              ? 'Processing'
+              : score >= 75
+              ? 'Strong Match'
+              : score >= 50
+              ? 'Moderate Fit'
+              : 'Needs Alignment',
+          },
+          {
+            title: 'ATS Compatibility Rating',
+            subtitle: 'Keyword density + formatting + impact metrics',
+            value: atsScore,
+            accent: atsAccent,
+            statusLabel: isProcessing
+              ? 'Processing'
+              : atsScore >= 75
+              ? 'ATS Ready'
+              : 'Needs Keywords',
+          },
+        ].map((card) => {
+          const offset = isProcessing ? 282.7 : 282.7 - (282.7 * card.value) / 100;
+          return (
+            <div key={card.title} className="panel-card p-6 sm:p-7 flex items-center gap-6">
+              <div className="relative w-28 h-28 flex items-center justify-center shrink-0">
+                <svg className="w-28 h-28 -rotate-90" viewBox="0 0 100 100">
+                  <circle
+                    cx="50"
+                    cy="50"
+                    r="45"
+                    stroke="rgb(var(--c-border-subtle))"
+                    strokeWidth="8"
+                    fill="transparent"
+                  />
+                  <motion.circle
+                    cx="50"
+                    cy="50"
+                    r="45"
+                    stroke={card.accent.stroke}
+                    strokeWidth="8"
+                    fill="transparent"
+                    strokeDasharray="282.7"
+                    initial={{ strokeDashoffset: 282.7 }}
+                    animate={{ strokeDashoffset: offset }}
+                    transition={{ duration: 0.85, ease: EASE_EDITORIAL }}
+                    strokeLinecap="round"
+                  />
+                </svg>
+                <div className="absolute inset-0 flex flex-col items-center justify-center">
+                  <span
+                    className={`text-3xl font-bold font-mono tabular-nums ${card.accent.text}`}
+                  >
+                    {isProcessing ? '--' : <AnimatedNumber value={card.value} />}
+                  </span>
+                  <span className="text-[10px] font-semibold text-zinc-500 uppercase">percent</span>
+                </div>
+              </div>
 
-          <p className="text-xs text-slate-400">BM25 + Vector Embeddings + Reciprocal Rank Fusion</p>
+              <div className="space-y-1.5">
+                <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
+                  {card.title}
+                </h2>
+                <p className="text-lg font-bold text-white">{card.statusLabel}</p>
+                <p className="text-xs text-zinc-400">{card.subtitle}</p>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      <div className="panel-card p-6 space-y-5">
+        <div className="flex items-center gap-2">
+          <Target className="w-4 h-4 text-teal-400" />
+          <h3 className="text-base font-bold text-white">Score Breakdown</h3>
         </div>
 
-        {/* ATS Score Gauge */}
-        <div className="glass-panel p-8 rounded-3xl flex flex-col items-center justify-center text-center space-y-4 border border-slate-800">
-          <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
-            <ShieldCheck className="w-4 h-4 text-emerald-400" />
-            ATS Compatibility Rating
-          </h3>
-          
-          <div className={`relative w-44 h-44 rounded-full border-8 flex items-center justify-center shadow-2xl transition-all ${getScoreColor(atsScore)}`}>
-            <div className="text-center">
-              <span className="text-5xl font-extrabold tracking-tight text-white">
-                {isProcessing ? '--' : Math.round(atsScore)}
-              </span>
-              <span className="text-xl font-bold text-slate-400">%</span>
-              <p className="text-xs font-medium text-slate-400 uppercase tracking-widest mt-1">
-                {isProcessing ? 'Processing' : atsScore >= 75 ? 'ATS Optimized' : 'Needs Keywords'}
-              </p>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+          {[
+            { label: 'Technical Skills Match', value: breakdown.skills_match, color: 'bg-teal-500' },
+            { label: 'Keyword Alignment', value: breakdown.keyword_density, color: 'bg-zinc-300' },
+            { label: 'Impact Metrics Density', value: breakdown.impact_metrics, color: 'bg-emerald-500' },
+            { label: 'Tool & Stack Coverage', value: breakdown.tool_alignment, color: 'bg-teal-400' },
+          ].map((metric) => (
+            <div key={metric.label} className="space-y-1.5">
+              <div className="flex justify-between text-xs">
+                <span className="font-medium text-zinc-300">{metric.label}</span>
+                <span className="font-mono font-bold text-white tabular-nums">
+                  {Math.round(metric.value)}%
+                </span>
+              </div>
+              <div className="w-full h-2 rounded-full bg-carbon-950 border border-carbon-800 overflow-hidden">
+                <motion.div
+                  initial={{ width: 0 }}
+                  animate={{ width: `${Math.min(100, Math.max(0, metric.value))}%` }}
+                  transition={{ duration: 0.65, ease: EASE_EDITORIAL }}
+                  className={`h-full rounded-full ${metric.color}`}
+                />
+              </div>
             </div>
-          </div>
-
-          <p className="text-xs text-slate-400">Keyword Density + Formatting + Impact Metrics</p>
+          ))}
         </div>
       </div>
 
-      {/* Resume Strength Multi-Metric Breakdown */}
-      <div className="glass-panel p-8 rounded-3xl space-y-6 border border-slate-800">
-        <h3 className="text-lg font-bold text-white flex items-center gap-2">
-          <Target className="w-5 h-5 text-blue-400" />
-          Resume Strength Multi-Metric Breakdown
+      <div className="panel-card p-6 space-y-3.5">
+        <h3 className="text-base font-bold text-white flex items-center gap-2">
+          <AlertTriangle className="w-4 h-4 text-rose-400" />
+          Missing Skills &amp; Keywords
         </h3>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
-          <div className="space-y-2">
-            <div className="flex justify-between text-xs font-medium">
-              <span className="text-slate-300">Technical Skills Match</span>
-              <span className="text-blue-400 font-bold">{Math.round(breakdown.skills_match)}%</span>
-            </div>
-            <div className="w-full h-2.5 rounded-full bg-slate-900 overflow-hidden">
-              <div
-                className="h-full bg-blue-500 rounded-full transition-all duration-500"
-                style={{ width: `${breakdown.skills_match}%` }}
-              />
-            </div>
-          </div>
-
-          <div className="space-y-2">
-            <div className="flex justify-between text-xs font-medium">
-              <span className="text-slate-300">Keyword Alignment</span>
-              <span className="text-indigo-400 font-bold">{Math.round(breakdown.keyword_density)}%</span>
-            </div>
-            <div className="w-full h-2.5 rounded-full bg-slate-900 overflow-hidden">
-              <div
-                className="h-full bg-indigo-500 rounded-full transition-all duration-500"
-                style={{ width: `${breakdown.keyword_density}%` }}
-              />
-            </div>
-          </div>
-
-          <div className="space-y-2">
-            <div className="flex justify-between text-xs font-medium">
-              <span className="text-slate-300">Impact Metrics Density</span>
-              <span className="text-purple-400 font-bold">{Math.round(breakdown.impact_metrics)}%</span>
-            </div>
-            <div className="w-full h-2.5 rounded-full bg-slate-900 overflow-hidden">
-              <div
-                className="h-full bg-purple-500 rounded-full transition-all duration-500"
-                style={{ width: `${breakdown.impact_metrics}%` }}
-              />
-            </div>
-          </div>
-
-          <div className="space-y-2">
-            <div className="flex justify-between text-xs font-medium">
-              <span className="text-slate-300">Tool & Framework Coverage</span>
-              <span className="text-emerald-400 font-bold">{Math.round(breakdown.tool_alignment)}%</span>
-            </div>
-            <div className="w-full h-2.5 rounded-full bg-slate-900 overflow-hidden">
-              <div
-                className="h-full bg-emerald-500 rounded-full transition-all duration-500"
-                style={{ width: `${breakdown.tool_alignment}%` }}
-              />
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Identified Missing Skills & Gaps */}
-      <div className="glass-panel p-8 rounded-3xl space-y-4 border border-slate-800">
-        <h3 className="text-lg font-bold text-white flex items-center gap-2">
-          <AlertTriangle className="w-5 h-5 text-rose-400" />
-          Identified Skill Gaps & Keywords to Add
-        </h3>
-
         {missingSkills.length > 0 ? (
           <div className="flex flex-wrap gap-2">
             {missingSkills.map((skill: string, idx: number) => (
               <span
                 key={idx}
-                className="px-3.5 py-2 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-300 text-xs font-medium"
+                className="px-3 py-1.5 rounded-lg bg-rose-500/10 border border-rose-500/25 text-rose-300 text-xs font-mono font-medium"
               >
                 + {skill}
               </span>
             ))}
           </div>
         ) : (
-          <p className="text-xs text-slate-400">No critical skill gaps identified!</p>
+          <p className="text-xs text-emerald-300 flex items-center gap-1.5">
+            <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+            All core job skills detected in your resume.
+          </p>
         )}
       </div>
 
-      {/* Recommended Hands-on Projects Section */}
-      <div className="glass-panel p-8 rounded-3xl space-y-6 border border-slate-800">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-purple-500/10 text-purple-400 flex items-center justify-center border border-purple-500/20">
-              <Code className="w-5 h-5" />
-            </div>
+      <div className="panel-card p-6 space-y-4">
+        <div className="flex items-center gap-2.5">
+          <ShieldCheck className="w-4 h-4 text-teal-400" />
+          <div>
+            <h3 className="text-base font-bold text-white">Structured Match Explanation</h3>
+            <p className="text-xs text-zinc-400">
+              Evidence-backed strengths, gaps, and actionable next steps
+            </p>
+          </div>
+        </div>
+
+        {isProcessing ? (
+          <div className="panel-well p-8 text-center space-y-2">
+            <RefreshCw className="w-6 h-6 text-teal-400 animate-spin mx-auto" />
+            <p className="text-xs text-zinc-400">Generating structured explanation...</p>
+          </div>
+        ) : matchData.explanation ? (
+          <div className="space-y-3">{renderStructuredExplanation(matchData.explanation)}</div>
+        ) : (
+          <p className="text-xs text-zinc-500">No explanation available for this match.</p>
+        )}
+      </div>
+
+      <div className="panel-card p-6 space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <Code2 className="w-4 h-4 text-teal-400" />
             <div>
-              <h3 className="text-xl font-bold text-white">Dynamic AI Recommended Projects</h3>
-              <p className="text-xs text-slate-400">Build these projects to showcase hands-on production skills for this target role</p>
+              <h3 className="text-base font-bold text-white">Recommended Portfolio Projects</h3>
+              <p className="text-xs text-zinc-400">
+                Targeted engineering builds to close missing skill gaps for this role
+              </p>
             </div>
           </div>
 
           <button
+            type="button"
             onClick={handleRegenerateProjects}
             disabled={regeneratingProjects}
-            className="px-3.5 py-2 rounded-xl bg-purple-600/20 hover:bg-purple-600/30 border border-purple-500/30 text-purple-300 text-xs font-semibold flex items-center gap-1.5 transition-colors self-start sm:self-auto"
+            className="btn-secondary py-1.5 px-3.5 text-xs self-start sm:self-auto"
           >
-            <Dices className={`w-4 h-4 ${regeneratingProjects ? 'animate-spin' : ''}`} />
-            {regeneratingProjects ? 'Regenerating...' : '🎲 Regenerate AI Projects'}
+            <Shuffle className={`w-3.5 h-3.5 text-teal-400 ${regeneratingProjects ? 'animate-spin' : ''}`} />
+            {regeneratingProjects ? 'Refreshing...' : 'Refresh Suggestions'}
           </button>
         </div>
 
         {displayProjects.length > 0 ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {displayProjects.map((proj: any, idx: number) => (
-              <div key={idx} className="p-6 rounded-2xl bg-slate-900/60 border border-slate-800 space-y-4 flex flex-col justify-between">
+              <div
+                key={idx}
+                className="p-5 panel-well flex flex-col justify-between space-y-4"
+              >
                 <div className="space-y-2">
-                  <h4 className="font-bold text-white text-base text-purple-300">{proj.title}</h4>
-                  <p className="text-xs text-slate-400 leading-relaxed">{proj.description}</p>
+                  <h4 className="font-semibold text-white text-sm leading-snug">{proj.title}</h4>
+                  <p className="text-xs text-zinc-400 leading-relaxed">{proj.description}</p>
                   {proj.tech_stack?.length > 0 && (
                     <div className="flex flex-wrap gap-1.5 pt-1">
                       {proj.tech_stack.map((t: string, tIdx: number) => (
-                        <span key={tIdx} className="px-2.5 py-1 rounded-lg bg-purple-500/10 text-purple-300 text-[11px] font-mono">
+                        <span
+                          key={tIdx}
+                          className="px-2 py-0.5 rounded-md bg-carbon-900 border border-carbon-700 text-teal-300 text-[11px] font-mono"
+                        >
                           {t}
                         </span>
                       ))}
@@ -373,46 +515,23 @@ export default function MatchDetailPage() {
                 </div>
 
                 <button
+                  type="button"
                   onClick={() => handleViewBlueprint(proj)}
                   disabled={loadingBlueprint === proj.title}
-                  className="w-full py-2.5 rounded-xl bg-purple-600/20 hover:bg-purple-600/30 border border-purple-500/30 text-purple-300 font-semibold text-xs transition-colors flex items-center justify-center gap-2"
+                  className="btn-primary w-full py-2 text-xs"
                 >
-                  <BookOpen className="w-4 h-4" />
-                  {loadingBlueprint === proj.title ? 'Loading Blueprint...' : '📋 View Master Blueprint & Architecture'}
+                  <BookOpen className="w-3.5 h-3.5" />
+                  {loadingBlueprint === proj.title
+                    ? 'Loading Blueprint...'
+                    : 'View Architecture Blueprint'}
                 </button>
               </div>
             ))}
           </div>
         ) : (
-          <p className="text-xs text-slate-500">No project recommendations generated yet.</p>
+          <p className="text-xs text-zinc-500">No project recommendations generated yet.</p>
         )}
       </div>
-
-      {/* LLM Plain-English Explanation */}
-      <div className="glass-panel p-8 rounded-3xl space-y-6 border border-slate-800">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-amber-500/10 text-amber-400 flex items-center justify-center border border-amber-500/20">
-            <Sparkles className="w-5 h-5" />
-          </div>
-          <div>
-            <h3 className="text-xl font-bold text-white">AI Plain-English Match Analysis</h3>
-            <p className="text-xs text-slate-400">Detailed gap breakdown and actionable resume optimization recommendations</p>
-          </div>
-        </div>
-
-        {isProcessing ? (
-          <div className="p-8 rounded-2xl bg-slate-900/60 border border-slate-800 text-center space-y-3">
-            <RefreshCw className="w-8 h-8 text-amber-400 animate-spin mx-auto" />
-            <p className="text-sm text-slate-300 font-medium">Generating plain-English explanation...</p>
-          </div>
-        ) : matchData.explanation ? (
-          <div className="prose prose-invert max-w-none text-slate-300 text-sm leading-relaxed space-y-4 whitespace-pre-line bg-slate-900/50 p-6 rounded-2xl border border-slate-800">
-            {matchData.explanation}
-          </div>
-        ) : (
-          <p className="text-sm text-slate-500 italic">No explanation available.</p>
-        )}
-      </div>
-    </div>
+    </motion.div>
   );
 }

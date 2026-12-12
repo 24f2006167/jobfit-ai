@@ -16,11 +16,15 @@ export default function SignupPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    if (password.length < 6) {
+      setError('Password must be at least 6 characters.');
+      return;
+    }
     setLoading(true);
 
     try {
-      await apiSignup(email, password);
-      await apiLogin(email, password);
+      await apiSignup(email.trim(), password);
+      await apiLogin(email.trim(), password);
       router.push('/dashboard');
     } catch (err: any) {
       setError(err.message || 'Signup failed. Please try a different email.');
@@ -30,67 +34,72 @@ export default function SignupPage() {
   };
 
   return (
-    <div className="max-w-md mx-auto py-12">
-      <div className="glass-panel p-8 rounded-3xl space-y-6 border border-slate-800 shadow-2xl">
+    <div className="max-w-md mx-auto py-10 sm:py-16">
+      <div className="panel-card p-8 space-y-6">
         <div className="text-center space-y-2">
-          <div className="w-12 h-12 rounded-2xl bg-indigo-500/10 text-indigo-400 flex items-center justify-center mx-auto border border-indigo-500/20">
-            <UserPlus className="w-6 h-6" />
+          <div className="w-11 h-11 rounded-xl bg-teal-500/10 text-teal-400 border border-teal-500/25 flex items-center justify-center mx-auto">
+            <UserPlus className="w-5 h-5" />
           </div>
           <h1 className="text-2xl font-bold text-white">Create Account</h1>
-          <p className="text-sm text-slate-400">Get instant AI resume-job match analysis</p>
+          <p className="text-sm text-zinc-400">
+            Save resumes, explore official job postings, and store match reports
+          </p>
         </div>
 
         {error && (
-          <div className="p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-400 text-sm flex items-center gap-2">
-            <AlertCircle className="w-4 h-4 shrink-0" />
+          <div className="p-3.5 rounded-lg bg-rose-500/10 border border-rose-500/25 text-rose-300 text-xs font-medium flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0 text-rose-400" />
             <span>{error}</span>
           </div>
         )}
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-1.5">
-            <label className="text-xs font-medium text-slate-300">Email Address</label>
+            <label htmlFor="signup-email" className="text-xs font-medium text-zinc-300">
+              Email Address
+            </label>
             <div className="relative">
-              <Mail className="w-4 h-4 text-slate-500 absolute left-3.5 top-3.5" />
+              <Mail className="w-4 h-4 text-zinc-500 absolute left-3.5 top-3" />
               <input
+                id="signup-email"
                 type="email"
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="you@example.com"
-                className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-slate-900/80 border border-slate-800 text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500 text-sm transition-colors"
+                className="input-base pl-10"
               />
             </div>
           </div>
 
           <div className="space-y-1.5">
-            <label className="text-xs font-medium text-slate-300">Password</label>
+            <label htmlFor="signup-password" className="text-xs font-medium text-zinc-300">
+              Password
+            </label>
             <div className="relative">
-              <Lock className="w-4 h-4 text-slate-500 absolute left-3.5 top-3.5" />
+              <Lock className="w-4 h-4 text-zinc-500 absolute left-3.5 top-3" />
               <input
+                id="signup-password"
                 type="password"
                 required
+                minLength={6}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••"
-                className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-slate-900/80 border border-slate-800 text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500 text-sm transition-colors"
+                placeholder="Minimum 6 characters"
+                className="input-base pl-10"
               />
             </div>
           </div>
 
-          <button
-            type="submit"
-            disabled={loading}
-            className="w-full py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-medium shadow-lg shadow-indigo-600/20 transition-all flex items-center justify-center gap-2 text-sm disabled:opacity-50"
-          >
+          <button type="submit" disabled={loading} className="btn-primary w-full py-2.5">
             {loading ? 'Creating account...' : 'Create Account'}
             <ArrowRight className="w-4 h-4" />
           </button>
         </form>
 
-        <p className="text-center text-xs text-slate-400">
+        <p className="text-center text-xs text-zinc-400">
           Already have an account?{' '}
-          <Link href="/login" className="text-indigo-400 hover:underline font-medium">
+          <Link href="/login" className="text-teal-400 hover:underline font-semibold">
             Log in
           </Link>
         </p>

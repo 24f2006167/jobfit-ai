@@ -1,91 +1,111 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { useRouter } from 'next/navigation';
-import { apiGetProjectBlueprint, getAuthToken, apiLogin, apiSignup } from '@/lib/api';
+import { motion, AnimatePresence } from 'framer-motion';
+import { apiGetProjectBlueprint, ensureDemoSession } from '@/lib/api';
 import ProjectBlueprintModal from '@/components/ProjectBlueprintModal';
-import { Sparkles, Code, BookOpen, Layers, Search, Zap, Cpu, Server, Globe, Database, ArrowRight, Dices, CheckCircle2 } from 'lucide-react';
+import { SPRING_SNAPPY, EASE_EDITORIAL } from '@/components/MotionProvider';
+import {
+  BookOpen,
+  Layers,
+  Cpu,
+  Server,
+  Globe,
+  Database,
+  Wrench,
+  AlertCircle,
+} from 'lucide-react';
 
 const CURATED_PROJECT_LIBRARY = [
   {
     category: 'ai',
-    title: 'Autonomous RAG Agent with Hybrid Vector Search & Re-Ranking',
+    title: 'Hybrid Vector Search & RAG Document Assistant',
     difficulty: 'Advanced',
-    target_roles: ['AI/ML Engineer', 'Data Scientist', 'LLM Specialist'],
+    target_roles: ['ML Engineer', 'Data Scientist', 'Backend Engineer'],
     tech_stack: ['Python', 'PyTorch', 'pgvector', 'FastAPI', 'LangChain'],
-    description: 'Engineered an end-to-end Retrieval-Augmented Generation (RAG) system using dense vector embeddings + BM25 keyword matching with Reciprocal Rank Fusion for hallucination-free document Q&A.'
+    description:
+      'End-to-end retrieval-augmented Q&A pipeline combining dense embeddings, BM25 lexical scoring, and Reciprocal Rank Fusion.',
   },
   {
     category: 'fullstack',
-    title: 'Real-Time Collaborative Code & Task Editor with WebSockets',
+    title: 'Real-Time Collaborative Workspace with WebSockets',
     difficulty: 'Intermediate',
-    target_roles: ['Full Stack Developer', 'Frontend Engineer', 'SDE 1'],
-    tech_stack: ['Next.js', 'React', 'Node.js', 'WebSockets', 'Tailwind CSS'],
-    description: 'Built a multi-user real-time operational transformation code editor supporting concurrent cursor presence, live execution sandboxing, and session state persistence.'
+    target_roles: ['Full-Stack Developer', 'Frontend Engineer'],
+    tech_stack: ['Next.js', 'React', 'TypeScript', 'Node.js', 'Tailwind CSS'],
+    description:
+      'Multi-user collaborative editor with presence indicators, conflict-free state synchronization, and persistent document history.',
   },
   {
     category: 'backend',
-    title: 'High-Throughput Async Task Queue with Redis & Worker Pools',
+    title: 'High-Throughput Async Job Queue with Redis Workers',
     difficulty: 'Intermediate',
-    target_roles: ['Backend Engineer', 'SDE 1 / SDE 2', 'Systems Engineer'],
-    tech_stack: ['Python', 'FastAPI', 'Redis', 'RQ Worker', 'PostgreSQL'],
-    description: 'Designed a scalable background job queue engine handling asynchronous document parsing, retry backoff strategies, failure dead-letter queues, and real-time status callbacks.'
+    target_roles: ['Backend Engineer', 'Systems Engineer'],
+    tech_stack: ['Python', 'FastAPI', 'Redis', 'RQ', 'PostgreSQL'],
+    description:
+      'Scalable background task pipeline supporting exponential backoff retries, dead-letter recovery, and real-time job status polling.',
   },
   {
     category: 'devops',
-    title: 'Multi-Stage Kubernetes Deployment Pipeline with Terraform & Helm',
+    title: 'Zero-Downtime Kubernetes & Terraform Delivery Pipeline',
     difficulty: 'Advanced',
-    target_roles: ['DevOps Specialist', 'Cloud Architect', 'Site Reliability Engineer'],
+    target_roles: ['DevOps Engineer', 'Cloud Architect', 'SRE'],
     tech_stack: ['Docker', 'Kubernetes', 'Terraform', 'GitHub Actions', 'Prometheus'],
-    description: 'Architected automated infrastructure-as-code deployment pipelines with zero-downtime rolling updates, automated SSL termination, and horizontal pod autoscaling.'
+    description:
+      'Automated infrastructure-as-code rollout pipeline with canary readiness probes, TLS ingress, and Prometheus health alerts.',
   },
   {
     category: 'data',
-    title: 'Real-Time Streaming Financial Data Pipeline with Kafka & Spark',
+    title: 'Streaming Telemetry Pipeline with Kafka & Spark',
     difficulty: 'Advanced',
-    target_roles: ['Data Engineer', 'Backend Specialist', 'Big Data Developer'],
-    tech_stack: ['Python', 'Apache Kafka', 'Apache Spark', 'PostgreSQL', 'Grafana'],
-    description: 'Implemented an event-driven data streaming architecture consuming live market tickers, executing sliding-window aggregations, and persisting structured analytics.'
+    target_roles: ['Data Engineer', 'Analytics Engineer'],
+    tech_stack: ['Python', 'Kafka', 'Spark', 'PostgreSQL', 'Grafana'],
+    description:
+      'Event-driven ingestion pipeline computing windowed aggregations over live streams and persisting structured analytical views.',
   },
   {
     category: 'backend',
-    title: 'Distributed API Gateway with Sliding Window Rate Limiter',
+    title: 'Distributed API Gateway & Sliding-Window Rate Limiter',
     difficulty: 'Intermediate',
-    target_roles: ['Backend Engineer', 'Security Engineer', 'API Architect'],
+    target_roles: ['Backend Engineer', 'Platform Engineer'],
     tech_stack: ['Python', 'FastAPI', 'Redis', 'JWT', 'Docker'],
-    description: 'Developed an enterprise API gateway middleware enforcing JWT token rotation, IP-based sliding window rate limiting, and structured logging.'
-  }
+    description:
+      'Edge gateway enforcing JWT verification, per-tenant sliding-window rate limits in Redis, and structured audit telemetry.',
+  },
 ];
 
+const CATEGORIES = [
+  { id: 'all', label: 'All Domains', icon: Layers },
+  { id: 'ai', label: 'ML & Retrieval', icon: Cpu },
+  { id: 'fullstack', label: 'Full-Stack Web', icon: Globe },
+  { id: 'backend', label: 'Backend Systems', icon: Server },
+  { id: 'devops', label: 'Cloud & DevOps', icon: Wrench },
+  { id: 'data', label: 'Data Engineering', icon: Database },
+] as const;
+
 export default function ProjectsPage() {
-  const router = useRouter();
-  const [selectedCategory, setSelectedCategory] = useState<'all' | 'ai' | 'fullstack' | 'backend' | 'devops' | 'data'>('all');
+  const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [customSkill, setCustomSkill] = useState('');
   const [loadingBlueprint, setLoadingBlueprint] = useState<string | null>(null);
   const [selectedBlueprint, setSelectedBlueprint] = useState<any>(null);
+  const [error, setError] = useState('');
 
   useEffect(() => {
-    ensureAuth();
+    ensureDemoSession();
   }, []);
-
-  const ensureAuth = async () => {
-    if (!getAuthToken()) {
-      try {
-        await apiSignup('guest@jobfit.ai', 'demo123456');
-      } catch (e) {}
-      try {
-        await apiLogin('guest@jobfit.ai', 'demo123456');
-      } catch (e) {}
-    }
-  };
 
   const handleOpenBlueprint = async (proj: any) => {
     setLoadingBlueprint(proj.title);
+    setError('');
     try {
-      const blueprint = await apiGetProjectBlueprint(proj.title, proj.description, proj.tech_stack);
+      await ensureDemoSession();
+      const blueprint = await apiGetProjectBlueprint(
+        proj.title,
+        proj.description,
+        proj.tech_stack
+      );
       setSelectedBlueprint(blueprint);
-    } catch (e) {
-      console.error('Failed to load project blueprint:', e);
+    } catch (e: any) {
+      setError(e.message || 'Failed to load project blueprint.');
     } finally {
       setLoadingBlueprint(null);
     }
@@ -95,179 +115,150 @@ export default function ProjectsPage() {
     e.preventDefault();
     if (!customSkill.trim()) return;
 
-    const title = `Production-Ready ${customSkill.toUpperCase()} Engine & Microservice`;
-    const description = `Built an enterprise-grade production service demonstrating hands-on mastery of ${customSkill.trim()}, async execution, structured logging, and containerized deployment.`;
-    const techStack = [customSkill.trim(), 'Python', 'FastAPI', 'PostgreSQL', 'Docker'];
+    const cleanSkill = customSkill.trim();
+    const title = `Production ${cleanSkill} Service & Integration Pipeline`;
+    const description = `Engineered a scalable service demonstrating production mastery of ${cleanSkill}, structured telemetry, automated testing, and containerized deployment.`;
+    const techStack = [cleanSkill, 'Python', 'FastAPI', 'PostgreSQL', 'Docker'];
 
     setLoadingBlueprint(title);
+    setError('');
     try {
+      await ensureDemoSession();
       const blueprint = await apiGetProjectBlueprint(title, description, techStack);
       setSelectedBlueprint(blueprint);
-    } catch (e) {
-      console.error('Failed to generate custom blueprint:', e);
+    } catch (e: any) {
+      setError(e.message || 'Failed to generate custom blueprint.');
     } finally {
       setLoadingBlueprint(null);
     }
   };
 
-  const filteredProjects = CURATED_PROJECT_LIBRARY.filter((p) => {
-    if (selectedCategory === 'all') return true;
-    return p.category === selectedCategory;
-  });
+  const filteredProjects = CURATED_PROJECT_LIBRARY.filter((p) =>
+    selectedCategory === 'all' ? true : p.category === selectedCategory
+  );
 
   return (
-    <div className="space-y-8 max-w-6xl mx-auto">
-      {/* Master Blueprint Modal */}
-      {selectedBlueprint && (
-        <ProjectBlueprintModal
-          blueprint={selectedBlueprint}
-          onClose={() => setSelectedBlueprint(null)}
-        />
-      )}
+    <div className="space-y-8">
+      <AnimatePresence>
+        {selectedBlueprint && (
+          <ProjectBlueprintModal
+            blueprint={selectedBlueprint}
+            onClose={() => setSelectedBlueprint(null)}
+          />
+        )}
+      </AnimatePresence>
 
-      {/* Header */}
-      <div className="text-center space-y-3 max-w-3xl mx-auto">
-        <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-purple-500/10 border border-purple-500/20 text-purple-400 text-xs font-bold">
-          <Sparkles className="w-4 h-4" />
-          AI Career Roadmap & Resume Booster Hub
+      <div className="text-center space-y-3 max-w-3xl mx-auto pt-2">
+        <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-carbon-900 border border-carbon-700 text-teal-400 text-xs font-medium">
+          Portfolio Architecture Studio
         </div>
-        <h1 className="text-3xl sm:text-4xl font-extrabold text-white tracking-tight">
-          High-Impact AI Project Ideas & Master Blueprints
+        <h1 className="text-3xl sm:text-5xl font-bold text-white tracking-tight">
+          Engineering Project <span className="text-teal-400">Blueprints</span>
         </h1>
-        <p className="text-slate-400 text-sm">
-          Select any project below or enter your missing skill to inspect full System Architecture, 4-Phase Build Roadmaps, and Ready-to-Copy CV Bullet Points!
+        <p className="text-zinc-400 text-sm sm:text-base">
+          Inspect system architecture nodes, repository structures, build phases, and copyable CV bullets for high-impact portfolio projects.
         </p>
       </div>
 
-      {/* Custom Skill Blueprint Generator Banner */}
-      <div className="glass-panel p-6 sm:p-8 rounded-3xl border border-purple-500/20 bg-gradient-to-r from-purple-950/30 via-slate-900 to-slate-950 space-y-4 shadow-xl">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-purple-500/20 text-purple-300 flex items-center justify-center font-bold border border-purple-500/30">
-            <Zap className="w-5 h-5 text-amber-300" />
-          </div>
-          <div>
-            <h3 className="text-lg font-bold text-white">Generate Blueprint for Any Missing Skill</h3>
-            <p className="text-xs text-slate-400">Enter any skill on your resume wishlist to instantly get a full Master Architecture & CV Bullets</p>
-          </div>
+      {error && (
+        <div className="p-3.5 rounded-lg bg-rose-500/10 border border-rose-500/25 text-rose-300 text-xs font-medium flex items-center gap-2">
+          <AlertCircle className="w-4 h-4 shrink-0 text-rose-400" />
+          <span>{error}</span>
+        </div>
+      )}
+
+      <section className="panel-card p-6 sm:p-7 space-y-4">
+        <div>
+          <h2 className="text-base font-bold text-white">
+            Generate Blueprint for Any Missing Skill
+          </h2>
+          <p className="text-xs text-zinc-400 mt-0.5">
+            Enter a technology from your job gap report (e.g. Kubernetes, GraphQL, PyTorch, Kafka)
+          </p>
         </div>
 
         <form onSubmit={handleGenerateCustomBlueprint} className="flex flex-col sm:flex-row gap-3">
           <input
             type="text"
-            placeholder="e.g. PyTorch, GraphQL, Kubernetes, Kafka, Microservices, Redis..."
+            placeholder="e.g. Kubernetes, PyTorch, GraphQL, Kafka, Redis..."
             value={customSkill}
             onChange={(e) => setCustomSkill(e.target.value)}
-            className="flex-1 px-4 py-3 rounded-xl bg-slate-900/90 border border-slate-800 text-white placeholder-slate-500 text-xs focus:outline-none focus:border-purple-500 transition-colors"
+            className="input-base flex-1"
           />
           <button
             type="submit"
             disabled={!customSkill.trim() || loadingBlueprint !== null}
-            className="px-6 py-3 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-bold text-xs transition-all shadow-md shadow-purple-600/20 flex items-center justify-center gap-2 disabled:opacity-50"
+            className="btn-primary px-6 py-2.5 shrink-0"
           >
-            <Dices className="w-4 h-4" />
-            {loadingBlueprint ? 'Generating Blueprint...' : '⚡ Generate Custom Blueprint'}
+            {loadingBlueprint && !CURATED_PROJECT_LIBRARY.some((p) => p.title === loadingBlueprint)
+              ? 'Generating Blueprint...'
+              : 'Generate Blueprint'}
           </button>
         </form>
-      </div>
+      </section>
 
-      {/* Category Tabs */}
       <div className="flex flex-wrap items-center justify-center gap-2">
-        <button
-          onClick={() => setSelectedCategory('all')}
-          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all ${
-            selectedCategory === 'all'
-              ? 'bg-blue-600 text-white shadow-lg shadow-blue-500/20'
-              : 'bg-slate-900 text-slate-400 hover:text-white border border-slate-800'
-          }`}
-        >
-          All Domains
-        </button>
-        <button
-          onClick={() => setSelectedCategory('ai')}
-          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 ${
-            selectedCategory === 'ai'
-              ? 'bg-purple-600 text-white shadow-lg shadow-purple-500/20'
-              : 'bg-slate-900 text-slate-400 hover:text-white border border-slate-800'
-          }`}
-        >
-          <Cpu className="w-3.5 h-3.5" />
-          AI / ML & NLP
-        </button>
-        <button
-          onClick={() => setSelectedCategory('fullstack')}
-          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 ${
-            selectedCategory === 'fullstack'
-              ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-500/20'
-              : 'bg-slate-900 text-slate-400 hover:text-white border border-slate-800'
-          }`}
-        >
-          <Globe className="w-3.5 h-3.5" />
-          Full Stack Web
-        </button>
-        <button
-          onClick={() => setSelectedCategory('backend')}
-          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 ${
-            selectedCategory === 'backend'
-              ? 'bg-emerald-600 text-white shadow-lg shadow-emerald-500/20'
-              : 'bg-slate-900 text-slate-400 hover:text-white border border-slate-800'
-          }`}
-        >
-          <Server className="w-3.5 h-3.5" />
-          Backend Systems
-        </button>
-        <button
-          onClick={() => setSelectedCategory('devops')}
-          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 ${
-            selectedCategory === 'devops'
-              ? 'bg-amber-600 text-white shadow-lg shadow-amber-500/20'
-              : 'bg-slate-900 text-slate-400 hover:text-white border border-slate-800'
-          }`}
-        >
-          <Layers className="w-3.5 h-3.5" />
-          DevOps & Cloud
-        </button>
-        <button
-          onClick={() => setSelectedCategory('data')}
-          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 ${
-            selectedCategory === 'data'
-              ? 'bg-rose-600 text-white shadow-lg shadow-rose-500/20'
-              : 'bg-slate-900 text-slate-400 hover:text-white border border-slate-800'
-          }`}
-        >
-          <Database className="w-3.5 h-3.5" />
-          Data Engineering
-        </button>
+        {CATEGORIES.map((cat) => {
+          const Icon = cat.icon;
+          const active = selectedCategory === cat.id;
+          return (
+            <button
+              key={cat.id}
+              type="button"
+              onClick={() => setSelectedCategory(cat.id)}
+              className={`relative px-3.5 py-2 rounded-lg text-xs font-medium border transition-colors flex items-center gap-1.5 ${
+                active
+                  ? 'text-zinc-950 border-transparent font-semibold'
+                  : 'bg-carbon-900 border-carbon-700 text-zinc-300 hover:text-white'
+              }`}
+            >
+              {active && (
+                <motion.span
+                  layoutId="projects-category-pill"
+                  transition={SPRING_SNAPPY}
+                  className="absolute inset-0 rounded-lg bg-zinc-100"
+                />
+              )}
+              <Icon className="w-3.5 h-3.5 relative z-10" />
+              <span className="relative z-10">{cat.label}</span>
+            </button>
+          );
+        })}
       </div>
 
-      {/* Project Cards Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         {filteredProjects.map((proj, idx) => (
-          <div
-            key={idx}
-            className="glass-panel p-6 rounded-3xl border border-slate-800 hover:border-purple-500/40 transition-all flex flex-col justify-between space-y-4 shadow-xl group"
+          <motion.article
+            key={proj.title}
+            layout
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.28, delay: idx * 0.04, ease: EASE_EDITORIAL }}
+            whileHover={{ y: -3 }}
+            className="panel-card p-6 flex flex-col justify-between space-y-5 hover:border-zinc-600 transition-colors"
           >
             <div className="space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <span className="px-2.5 py-0.5 rounded-full bg-purple-500/10 border border-purple-500/20 text-purple-400 text-[11px] font-bold">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="px-2.5 py-0.5 rounded-md bg-teal-500/10 border border-teal-500/25 text-teal-300 text-[11px] font-semibold">
                   {proj.difficulty}
                 </span>
-                <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
-                  <span>Target Roles:</span>
-                  <span className="font-semibold text-slate-300">{proj.target_roles.join(', ')}</span>
-                </div>
+                <span className="text-[11px] text-zinc-400">
+                  {proj.target_roles.join(' · ')}
+                </span>
               </div>
 
-              <h3 className="text-lg font-bold text-white group-hover:text-purple-300 transition-colors">
-                {proj.title}
-              </h3>
+              <h3 className="text-lg font-bold text-white leading-snug">{proj.title}</h3>
 
-              <p className="text-xs text-slate-300 leading-relaxed bg-slate-950/60 p-3.5 rounded-2xl border border-slate-900">
+              <p className="text-xs text-zinc-300 leading-relaxed panel-well p-3.5">
                 {proj.description}
               </p>
 
               <div className="flex flex-wrap gap-1.5">
                 {proj.tech_stack.map((t, tIdx) => (
-                  <span key={tIdx} className="px-2 py-0.5 rounded-lg bg-slate-900 border border-slate-800 text-purple-300 text-[11px] font-mono">
+                  <span
+                    key={tIdx}
+                    className="px-2.5 py-0.5 rounded-md bg-carbon-950 border border-carbon-700 text-teal-300 text-[11px] font-mono"
+                  >
                     {t}
                   </span>
                 ))}
@@ -275,14 +266,17 @@ export default function ProjectsPage() {
             </div>
 
             <button
+              type="button"
               onClick={() => handleOpenBlueprint(proj)}
               disabled={loadingBlueprint === proj.title}
-              className="w-full py-2.5 rounded-xl bg-purple-600/20 hover:bg-purple-600/30 border border-purple-500/30 text-purple-300 font-semibold text-xs transition-colors flex items-center justify-center gap-2"
+              className="btn-secondary w-full py-2.5 text-xs"
             >
-              <BookOpen className="w-4 h-4" />
-              {loadingBlueprint === proj.title ? 'Loading Blueprint...' : '📋 View Master Architecture & CV Bullets'}
+              <BookOpen className="w-4 h-4 text-teal-400" />
+              {loadingBlueprint === proj.title
+                ? 'Loading Blueprint...'
+                : 'Inspect Architecture & CV Bullets'}
             </button>
-          </div>
+          </motion.article>
         ))}
       </div>
     </div>

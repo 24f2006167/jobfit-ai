@@ -43,13 +43,7 @@ def process_match_task(match_id: int):
         )
 
         # 3. Run LLM explanation & project recommendation analysis
-        try:
-            loop = asyncio.get_event_loop()
-        except RuntimeError:
-            loop = asyncio.new_event_loop()
-            asyncio.set_event_loop(loop)
-
-        missing_skills, recommended_projects, explanation = loop.run_until_complete(
+        missing_skills, recommended_projects, explanation = asyncio.run(
             analyze_match_with_llm(resume_obj.raw_text, job_obj.description, final_score)
         )
 
@@ -70,7 +64,7 @@ def process_match_task(match_id: int):
         traceback.print_exc()
         if 'match_obj' in locals() and match_obj:
             match_obj.status = "FAILED"
-            match_obj.error_message = str(e)
+            match_obj.error_message = "Match analysis failed due to an internal processing error."
             db.commit()
     finally:
         db.close()

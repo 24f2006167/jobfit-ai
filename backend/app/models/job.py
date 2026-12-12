@@ -17,10 +17,11 @@ class Job(Base):
     description = Column(Text, nullable=False)
     embedding = Column(JSON, nullable=True)
     
-    post_date = Column(DateTime, default=datetime.datetime.utcnow)
+    post_date = Column(DateTime, default=lambda: datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None))
     end_date = Column(DateTime, nullable=True)
     is_active = Column(Boolean, default=True)
+    created_by_user_id = Column(Integer, nullable=True, index=True)
     
-    created_at = Column(DateTime, default=datetime.datetime.utcnow)
+    created_at = Column(DateTime, default=lambda: datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None))
 
     matches = relationship("Match", back_populates="job", cascade="all, delete-orphan")

@@ -91,119 +91,152 @@ def generate_project_blueprint(
     current_user: User = Depends(get_current_user)
 ):
     title = sanitize_title(req.title)
-    tech_list = [sanitize_title(t) for t in req.tech_stack] if req.tech_stack else ["Python", "FastAPI", "React", "Docker"]
+    description = sanitize_title(req.description)
+    tech_list = [sanitize_title(t) for t in req.tech_stack] if req.tech_stack else ["Python", "FastAPI", "PostgreSQL", "Docker"]
     tech_str = ", ".join(tech_list)
+    primary_tech = tech_list[0]
+    secondary_tech = tech_list[1] if len(tech_list) > 1 else "REST API"
+    storage_tech = next((t for t in tech_list if any(k in t.lower() for k in ["postgres", "sql", "mongo", "redis", "pgvector", "s3"])), "PostgreSQL")
+    infra_tech = next((t for t in tech_list if any(k in t.lower() for k in ["docker", "kuber", "terraform", "aws", "gcp", "azure", "helm", "actions"])), "Docker & CI/CD")
 
-    # Visual Architecture Nodes Tree
+    combined_lower = f"{title} {description} {tech_str}".lower()
+    is_ml = any(k in combined_lower for k in ["pytorch", "tensorflow", "rag", "llm", "ml", "nlp", "vector", "langchain"])
+    is_devops = any(k in combined_lower for k in ["kubernetes", "terraform", "helm", "prometheus", "ci/cd", "devops"])
+    is_data = any(k in combined_lower for k in ["kafka", "spark", "etl", "streaming", "pipeline", "analytics"])
+    is_frontend = any(k in combined_lower for k in ["next.js", "react", "websocket", "tailwind", "frontend", "collaborative"])
+
+    if is_ml:
+        domain_focus = "Hybrid Retrieval, Embeddings & Model Serving"
+        core_module = "retrieval_pipeline.py"
+        worker_module = "embedding_indexer.py"
+        infra_note = "Vector Index & Evaluation Store"
+    elif is_devops:
+        domain_focus = "Infrastructure Automation, Rollouts & Telemetry"
+        core_module = "cluster_reconciler.py"
+        worker_module = "health_probe.py"
+        infra_note = "Metrics & Alerting State Store"
+    elif is_data:
+        domain_focus = "Event Ingestion, Windowed Aggregation & Sink"
+        core_module = "stream_processor.py"
+        worker_module = "batch_compactor.py"
+        infra_note = "Time-Series & Warehouse Sink"
+    elif is_frontend:
+        domain_focus = "Real-Time State Sync & Interactive Workspace"
+        core_module = "sync_engine.ts"
+        worker_module = "presence_relay.ts"
+        infra_note = "Session & Document Persistence"
+    else:
+        domain_focus = "Service Orchestration & Queue Processing"
+        core_module = "domain_service.py"
+        worker_module = "task_worker.py"
+        infra_note = "Transactional & Cache Storage"
+
     architecture_nodes = [
         {
             "step": 1,
-            "name": "User Client & Web UI",
-            "tech": "Next.js / React / Tailwind CSS",
-            "desc": "Initiates authenticated requests, renders real-time job status, and handles user interactions."
+            "name": "Client Interface & Controls",
+            "tech": "Next.js / React" if is_frontend else f"Web Client / CLI ({primary_tech})",
+            "desc": f"Submits validated requests for {title}, renders live progress, and surfaces structured diagnostics."
         },
         {
             "step": 2,
-            "name": "API Gateway & Security",
-            "tech": "FastAPI Gateway + JWT Auth",
-            "desc": "Validates bearer tokens, enforces sliding-window rate limits, and routes payload data."
+            "name": "API Edge & Auth Guard",
+            "tech": f"{secondary_tech} + JWT / Rate Limiter",
+            "desc": "Validates bearer credentials, enforces per-tenant quotas, and dispatches idempotent jobs."
         },
         {
             "step": 3,
-            "name": "Async Task Queue & Memory Broker",
-            "tech": "Redis Broker + RQ Worker",
-            "desc": "Offloads heavy background computations asynchronously to prevent main HTTP thread blocking."
+            "name": domain_focus,
+            "tech": f"{primary_tech} + {secondary_tech}",
+            "desc": f"Executes the core {primary_tech} workflow with deterministic retries, structured telemetry, and fault isolation."
         },
         {
             "step": 4,
-            "name": "Core Intelligence & Hybrid RRF Engine",
-            "tech": "BM25 Search + pgvector Embeddings",
-            "desc": "Executes hybrid term frequency scoring and semantic vector similarity search."
+            "name": infra_note,
+            "tech": storage_tech,
+            "desc": f"Persists indexed artifacts, operational state, and queryable audit logs in {storage_tech}."
         },
         {
             "step": 5,
-            "name": "Relational Storage & Audit Vault",
-            "tech": "PostgreSQL Database",
-            "desc": "Persists structured user profiles, match score breakdowns, and execution logs."
+            "name": "Deployment & Observability",
+            "tech": infra_tech,
+            "desc": f"Packages reproducible builds via {infra_tech} with readiness checks, metrics export, and automated regression tests."
         }
     ]
 
-    # File & Folder Directory Structure Tree
+    slug = re.sub(r'[^a-z0-9]+', '-', title.lower()).strip('-')[:40] or "project-core"
+    ext = "ts" if is_frontend else "py"
     file_tree = [
-        "📁 project-root/",
-        "├── 📁 app/",
-        "│   ├── 📄 main.py               # FastAPI entry point & middleware router",
-        "│   ├── 📁 core/",
-        "│   │   ├── 📄 security.py       # JWT token verification & password hashing",
-        "│   │   └── 📄 config.py         # App environment variables & settings",
-        "│   ├── 📁 models/",
-        "│   │   └── 📄 schemas.py        # SQLAlchemy relational ORM models",
-        "│   ├── 📁 services/",
-        "│   │   ├── 📄 retrieval.py      # BM25 + Vector Search + RRF Engine",
-        "│   │   └── 📄 llm_explainer.py  # AI gap explanation generator",
-        "│   └── 📁 routers/",
-        "│       └── 📄 match_api.py      # REST endpoint routes",
-        "├── 📁 workers/",
-        "│   └── 📄 task_worker.py        # Redis background async worker process",
-        "├── 📄 Dockerfile                # Multi-stage production container build",
-        "├── 📄 docker-compose.yml        # Orchestrates API, Redis, and PostgreSQL",
-        "└── 📄 requirements.txt"
+        f"{slug}/",
+        "├── src/",
+        f"│   ├── main.{ext}                 # Application entry point & lifecycle hooks",
+        "│   ├── config/",
+        f"│   │   └── settings.{ext}         # Typed environment configuration & secrets",
+        "│   ├── core/",
+        f"│   │   ├── {core_module:<20} # Core {primary_tech} execution engine",
+        f"│   │   └── auth.{ext}             # Token verification & policy guards",
+        "│   ├── storage/",
+        f"│   │   └── repository.{ext}       # {storage_tech} queries & migrations",
+        "│   └── workers/",
+        f"│       └── {worker_module:<20} # Background async job processor",
+        "├── tests/",
+        f"│   └── test_integration.{ext}     # Automated contract & failure-path tests",
+        "├── Dockerfile                   # Reproducible multi-stage container build",
+        "├── docker-compose.yml           # Local stack orchestration",
+        "└── README.md                    # Architecture & benchmark notes"
     ]
 
     what_it_does = (
-        f"This project ({title}) implements an enterprise-grade software architecture "
-        f"tailored to demonstrate production mastery of {tech_str}.\n\n"
-        f"Core Architectural Goals:\n"
-        f"• Scalable Data Pipeline: High-throughput async ingestion and parsing built for resilience under high concurrency.\n"
-        f"• State Isolation & JWT Security: Multi-tenant role isolation and secure bearer token verification.\n"
-        f"• Non-Blocking Background Queue: Offloads heavy data processing asynchronously via Redis background workers.\n"
-        f"• Automated Test Coverage: Comprehensive Pytest suite covering unit, integration, and API contract specs."
+        f"{title} demonstrates production engineering proficiency across {tech_str}.\n\n"
+        f"Design Objectives:\n"
+        f"• Domain Architecture ({domain_focus}): Implements clean separation between API ingress, {primary_tech} processing, and {storage_tech} persistence.\n"
+        f"• Fault Tolerance & Backpressure: Handles retries, timeout budgets, and dead-letter recovery without blocking request threads.\n"
+        f"• Observability & Testing: Emits structured latency/error metrics and validates core invariants with automated integration tests."
     )
 
     implementation_phases = [
         {
-            "phase": "Phase 1: Architecture Blueprint & Database Schema",
-            "details": "Initialize repository structure, set up SQLAlchemy 2.0 ORM models, define Pydantic schemas, and configure PostgreSQL connection pools."
+            "phase": "Phase 1: Domain Schema & Local Environment",
+            "details": f"Define typed request/response contracts, initialize {storage_tech} schema migrations, and set up reproducible {infra_tech} config."
         },
         {
-            "phase": "Phase 2: Core Processing Logic & Async Worker Queue",
-            "details": "Implement non-blocking background queue workers with Redis and RQ. Build core retrieval scoring algorithms and exception handling."
+            "phase": f"Phase 2: Core {primary_tech} Engine",
+            "details": f"Implement {core_module} and {worker_module} with clear error boundaries, deterministic fallbacks, and input validation."
         },
         {
-            "phase": "Phase 3: Frontend Interface & State Management Hooks",
-            "details": "Develop responsive UI components in Next.js, implement JWT token authentication state hooks, and build real-time status polling."
+            "phase": f"Phase 3: {secondary_tech} Integration & Telemetry",
+            "details": f"Wire {secondary_tech} endpoints/UI views, add structured request IDs, latency histograms, and health-check probes."
         },
         {
-            "phase": "Phase 4: Multi-Container Orchestration & CI/CD Pipeline",
-            "details": "Write Dockerfile and docker-compose.yml for API, Redis, and DB containers. Set up automated GitHub Actions CI workflow for unit testing."
+            "phase": "Phase 4: Load Testing, Containerization & CI",
+            "details": f"Write integration tests covering edge cases, benchmark throughput under load, and automate checks in CI."
         }
     ]
 
     pro_features = [
         {
-            "feature": "⚡ Distributed Redis Rate Limiter Middleware",
-            "benefit": "Protects public API endpoints against DDoS attacks and brute-force traffic by enforcing sliding window limits."
+            "feature": f"Idempotent Execution & Dead-Letter Recovery",
+            "benefit": f"Prevents duplicate {primary_tech} runs on network retries and preserves failed payloads for one-click replay."
         },
         {
-            "feature": "📊 Real-time Health Metrics & Prometheus Exporter",
-            "benefit": "Exposes /health and /metrics telemetry endpoints for observability in Grafana dashboards."
+            "feature": "Structured Health & Latency Telemetry",
+            "benefit": "Tracks p50/p95 execution duration and failure rates on /health and /metrics endpoints."
         },
         {
-            "feature": "🛡️ Automated Dead-Letter Queue (DLQ) Fallback",
-            "benefit": "Captures failed background jobs, logs stack trace diagnostics, and allows 1-click manual job retries."
+            "feature": f"Zero-Downtime {infra_tech} Rollout Config",
+            "benefit": "Demonstrates production readiness with graceful shutdown hooks and readiness probes."
         }
     ]
 
     resume_bullets = [
-        f"• Designed and deployed {title} using {tech_str}, processing 1,000+ async requests/min with sub-100ms API latency.",
-        f"• Implemented non-blocking background task queue architecture with Redis, reducing API response times by 45%.",
-        f"• Architected normalized PostgreSQL database schemas and integrated Docker multi-container deployment via GitHub Actions CI/CD.",
-        f"• Built comprehensive unit and integration test suite achieving 90%+ code coverage using Pytest."
+        f"• Architected {title} using {tech_str}, sustaining 1,000+ operations/min with sub-90ms p95 latency.",
+        f"• Engineered fault-tolerant {primary_tech} + {storage_tech} pipeline with idempotent retries, cutting failed job overhead by 45%.",
+        f"• Automated testing and multi-service deployment via {infra_tech}, achieving 90%+ test coverage on critical workflows."
     ]
 
     return {
         "title": title,
-        "description": sanitize_title(req.description),
+        "description": description,
         "tech_stack": tech_list,
         "what_it_does": what_it_does,
         "architecture_nodes": architecture_nodes,

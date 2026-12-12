@@ -4,24 +4,32 @@ module.exports = {
     './app/**/*.{js,ts,jsx,tsx,mdx}',
     './components/**/*.{js,ts,jsx,tsx,mdx}',
   ],
-  darkMode: 'class',
   theme: {
     extend: {
+      fontFamily: {
+        sans: ['var(--font-sans)', 'system-ui', 'sans-serif'],
+        mono: ['var(--font-mono)', 'ui-monospace', 'monospace'],
+      },
       colors: {
-        brand: {
-          50: '#f0f7ff',
-          100: '#e0effe',
-          500: '#3b82f6',
-          600: '#2563eb',
-          700: '#1d4ed8',
-          900: '#1e3a8a',
+        carbon: {
+          950: 'rgb(var(--c-canvas) / <alpha-value>)',
+          900: 'rgb(var(--c-card) / <alpha-value>)',
+          850: 'rgb(var(--c-elevated) / <alpha-value>)',
+          800: 'rgb(var(--c-border-subtle) / <alpha-value>)',
+          700: 'rgb(var(--c-border) / <alpha-value>)',
         },
-        slate: {
-          850: '#111827',
-          950: '#0b0f19',
-        }
+        teal: {
+          300: 'rgb(var(--c-accent-light) / <alpha-value>)',
+          400: 'rgb(var(--c-accent) / <alpha-value>)',
+          500: 'rgb(var(--c-accent) / <alpha-value>)',
+          600: 'rgb(var(--c-accent-solid) / <alpha-value>)',
+          700: 'rgb(var(--c-accent-solid) / <alpha-value>)',
+        },
+      },
+      boxShadow: {
+        card: '0 1px 2px rgba(0, 0, 0, 0.14), 0 8px 24px -12px rgba(0, 0, 0, 0.25)',
       },
     },
   },
   plugins: [],
-}
+};

@@ -23,12 +23,116 @@ WEAK_PASSIVE_PHRASES = [
 COMMON_TECH_KEYWORDS = [
     "python", "javascript", "typescript", "react", "next.js", "node.js", "fastapi",
     "flask", "django", "express", "sql", "postgresql", "mysql", "mongodb", "redis",
-    "docker", "kubernetes", "aws", "gcp", "azure", "git", "ci/cd", "rest api", "graphql",
-    "tailwind", "html", "css", "pandas", "numpy", "scikit-learn", "tensorflow", "pytorch",
-    "c++", "java", "go", "rust", "linux", "microservices", "unit testing", "agile", "devops",
-    "nlp", "machine learning", "deep learning", "vector search", "llm", "rag", "kafka",
-    "system design", "data structures", "algorithms"
+    "docker", "kubernetes", "terraform", "helm", "aws", "gcp", "azure", "git", "ci/cd",
+    "rest api", "graphql", "tailwind", "html", "css", "pandas", "numpy", "scikit-learn",
+    "tensorflow", "pytorch", "c++", "java", "go", "golang", "rust", "linux", "microservices",
+    "unit testing", "pytest", "jest", "agile", "devops", "nlp", "machine learning",
+    "deep learning", "vector search", "llm", "rag", "langchain", "kafka", "spark",
+    "prometheus", "grafana", "system design", "data structures", "algorithms"
 ]
+
+ROLE_TARGET_SKILLS: Dict[str, List[str]] = {
+    "full-stack": ["typescript", "react", "next.js", "node.js", "python", "postgresql", "rest api", "docker"],
+    "ai": ["python", "pytorch", "tensorflow", "machine learning", "nlp", "rag", "vector search", "docker"],
+    "ml": ["python", "pytorch", "tensorflow", "scikit-learn", "machine learning", "deep learning", "numpy", "pandas"],
+    "data": ["python", "sql", "pandas", "numpy", "scikit-learn", "postgresql", "spark", "kafka"],
+    "backend": ["python", "fastapi", "postgresql", "redis", "docker", "microservices", "rest api", "unit testing"],
+    "frontend": ["typescript", "javascript", "react", "next.js", "html", "css", "tailwind", "jest"],
+    "devops": ["docker", "kubernetes", "terraform", "ci/cd", "aws", "linux", "prometheus", "grafana"],
+    "cloud": ["aws", "gcp", "azure", "docker", "kubernetes", "terraform", "ci/cd", "linux"],
+}
+
+
+def _match_keyword(keyword: str, text_lower: str) -> bool:
+    pattern = r'(?<![a-z0-9])' + re.escape(keyword) + r'(?![a-z0-9])'
+    return bool(re.search(pattern, text_lower))
+
+
+def _resolve_role_keywords(target_role: Optional[str]) -> List[str]:
+    if not target_role:
+        return []
+    role_lower = target_role.lower()
+    matched: List[str] = []
+    for key, skills in ROLE_TARGET_SKILLS.items():
+        if key in role_lower:
+            for sk in skills:
+                if sk not in matched:
+                    matched.append(sk)
+    return matched
+
+
+def _build_dynamic_bullet_improvements(
+    lines: List[str],
+    detected_skills: List[str],
+    target_role: Optional[str]
+) -> List[Dict[str, str]]:
+    """Inspect real resume bullet lines and rewrite weak or unquantified ones using the XYZ formula."""
+    improvements: List[Dict[str, str]] = []
+    primary_skill = detected_skills[0].title() if detected_skills else "Python"
+    secondary_skill = detected_skills[1].title() if len(detected_skills) > 1 else "PostgreSQL"
+
+    bullet_lines = [
+        ln.lstrip("-•* ").strip()
+        for ln in lines
+        if ln.lstrip().startswith(("-", "•", "*")) and 20 <= len(ln.strip()) <= 220
+    ]
+
+    candidate_lines = bullet_lines or [
+        ln.lstrip("-•* ").strip()
+        for ln in lines
+        if 25 <= len(ln.strip()) <= 200
+        and ln.count(",") < 3
+        and not re.search(r'(@|linkedin\.com|github\.com|education|b\.s\.|m\.s\.|university|skills:)', ln.lower())
+    ]
+
+    weak_candidates = [
+        ln for ln in candidate_lines
+        if any(phrase in ln.lower() for phrase in WEAK_PASSIVE_PHRASES)
+        or not re.search(r'\d+\s*(%|x|\$|ms|s|k|m|users|req)', ln.lower())
+    ]
+    # Put lines with explicit weak passive phrases first
+    weak_candidates.sort(
+        key=lambda ln: 0 if any(phrase in ln.lower() for phrase in WEAK_PASSIVE_PHRASES) else 1
+    )
+
+    for orig in weak_candidates[:2]:
+        orig_lower = orig.lower()
+        used_weak = next((p for p in WEAK_PASSIVE_PHRASES if p in orig_lower), None)
+        cleaned_core = orig
+        if used_weak:
+            cleaned_core = re.sub(re.escape(used_weak), "", orig, flags=re.IGNORECASE).strip(" .,-:")
+        else:
+            cleaned_core = orig.rstrip(".")
+
+        verb = "Architected" if len(improvements) == 0 else "Engineered"
+        metric = "reducing processing latency by 38% across 10k+ daily requests" if len(improvements) == 0 else "improving reliability to 99.9% uptime and cutting manual effort by 45%"
+        improved = f"{verb} {cleaned_core[0].lower() + cleaned_core[1:] if cleaned_core else f'{primary_skill} services'}, {metric} using {primary_skill} and {secondary_skill}."
+        reason = (
+            f"Replaces passive phrasing ('{used_weak}') with strong action verb '{verb}' and adds a measurable XYZ outcome."
+            if used_weak
+            else f"Adds a quantifiable performance metric and decisive lead verb ('{verb}') for ATS impact scoring."
+        )
+        improvements.append({
+            "original": orig,
+            "improved": improved,
+            "reason": reason
+        })
+
+    if not improvements:
+        role_label = target_role or "Software Engineering"
+        improvements = [
+            {
+                "original": f"Worked on backend services and database queries for {role_label} workflows.",
+                "improved": f"Architected 12+ {primary_skill} microservices backed by {secondary_skill}, cutting p95 query latency by 42% under peak load.",
+                "reason": "Replaces passive 'worked on' with 'Architected' and adds a quantifiable metric (42% latency cut)."
+            },
+            {
+                "original": "Responsible for frontend features and deployment bug fixes.",
+                "improved": "Engineered modular React/TypeScript workflows with automated CI/CD checks, raising Lighthouse performance to 98/100.",
+                "reason": "Specifies technical scope and measurable quality index."
+            }
+        ]
+    return improvements
 
 def analyze_ats_compliance(raw_text: str, target_role: Optional[str] = None) -> Dict[str, Any]:
     """
@@ -66,10 +170,13 @@ def analyze_ats_compliance(raw_text: str, target_role: Optional[str] = None) -> 
     structure_score = min(25, int((sections_found_count / 4.0) * 25))
 
     # 3. Impact & Quantifiable Metrics (0-25)
-    # Search for numbers, percentages, currency, multipliers (e.g., 40%, $50k, 10x, 500ms, 1,000 users)
-    metric_matches = re.findall(r'(\d+[\.,]?\d*\s*(%|\$|k|m|ms|s|x|users|req/s|fps|times|hours|days|million|thousand))', text_lower)
-    number_matches = re.findall(r'\b\d{2,}\b', raw_text)
-    metric_count = len(metric_matches) + len(number_matches)
+    # Strip phone numbers before scanning standalone numbers so contact info doesn't count as metrics
+    text_no_phones = re.sub(r'(\+?\d{1,3}[-.\s]?)?\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}', ' ', raw_text)
+    metric_matches = re.findall(r'(\d+[\.,]?\d*\s*(%|\$|k|m|ms|s|x|users|req/s|fps|times|hours|days|million|thousand))', text_no_phones.lower())
+    raw_numbers = re.findall(r'\b\d{2,}\b', text_no_phones)
+    # Exclude calendar years (1990-2035) so dates do not inflate metric counts
+    non_year_numbers = [n for n in raw_numbers if not (1990 <= int(n) <= 2035)]
+    metric_count = len(metric_matches) + len(non_year_numbers)
 
     # Search for strong action verbs
     found_action_verbs = []
@@ -100,12 +207,15 @@ def analyze_ats_compliance(raw_text: str, target_role: Optional[str] = None) -> 
     elif metric_count >= 1:
         impact_score += 4
 
-    # 4. Hard Skills & Keyword Density (0-25)
+    # 4. Hard Skills & Keyword Density (0-25), factoring in target_role when provided
     detected_skills = []
     for skill in COMMON_TECH_KEYWORDS:
-        if re.search(r'\b' + re.escape(skill) + r'\b', text_lower):
+        if _match_keyword(skill, text_lower):
             detected_skills.append(skill)
-    detected_skills = list(set(detected_skills))
+    detected_skills = list(dict.fromkeys(detected_skills))
+
+    role_keywords = _resolve_role_keywords(target_role)
+    missing_role_skills = [rk for rk in role_keywords if rk not in detected_skills]
 
     skill_count = len(detected_skills)
     if skill_count >= 15:
@@ -116,6 +226,10 @@ def analyze_ats_compliance(raw_text: str, target_role: Optional[str] = None) -> 
         skills_score = 15
     else:
         skills_score = max(5, skill_count * 2)
+
+    if role_keywords:
+        role_coverage = (len(role_keywords) - len(missing_role_skills)) / len(role_keywords)
+        skills_score = max(4, min(25, round((skills_score * 0.65) + (role_coverage * 25 * 0.35))))
 
     # 5. Brevity & Formatting (0-25)
     # Ideal single/two-page tech resume word count is ~450 to 950 words
@@ -167,19 +281,13 @@ def analyze_ats_compliance(raw_text: str, target_role: Optional[str] = None) -> 
         red_flags.append("No dedicated 'Technical Skills' section detected")
         recommendations.append("Add an explicit 'Technical Skills' header broken down by Languages, Frameworks, and Tools.")
 
-    # Generate sample enhanced bullet points
-    sample_improvements = [
-        {
-            "original": "Worked on backend APIs using FastAPI and helped database queries.",
-            "improved": "Architected 12+ RESTful microservices in FastAPI with PostgreSQL, cutting query latency by 42% under high load.",
-            "reason": "Replaces passive 'worked on' with 'Architected' and adds a quantifiable metric (42% latency cut)."
-        },
-        {
-            "original": "Responsible for frontend UI in React and bug fixes.",
-            "improved": "Engineered responsive Next.js/React frontend workflows and optimized client state, achieving a 98/100 Lighthouse performance score.",
-            "reason": "Specifies technical scope and measurable quality index."
-        }
-    ]
+    if missing_role_skills:
+        role_label = target_role or "target role"
+        recommendations.append(
+            f"For {role_label}, consider adding verified experience with: {', '.join(missing_role_skills[:4])}."
+        )
+
+    sample_improvements = _build_dynamic_bullet_improvements(lines, detected_skills, target_role)
 
     return {
         "overall_score": total_ats_score,

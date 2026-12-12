@@ -2,7 +2,7 @@ from typing import List
 from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks, status
 from sqlalchemy.orm import Session
 import redis
-from rq import Queue
+from rq import Queue, Worker
 
 from app.database import get_db
 from app.config import settings
@@ -42,11 +42,11 @@ def create_match(
     db.commit()
     db.refresh(match_obj)
 
-    # Try Redis RQ background queue first, fallback to FastAPI BackgroundTasks thread runner
+    # Try Redis RQ background queue only if an active RQ worker is listening; otherwise run via FastAPI BackgroundTasks
     enqueued_rq = False
     try:
         r = redis.from_url(settings.REDIS_URL, socket_timeout=1)
-        if r.ping():
+        if r.ping() and len(Worker.all(connection=r)) > 0:
             q = Queue(connection=r)
             q.enqueue(process_match_task, match_obj.id)
             enqueued_rq = True
@@ -75,3 +75,16 @@ def get_match(
     if not match_obj:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Match record not found")
     return match_obj
+
+@router.delete("/{match_id}", status_code=status.HTTP_200_OK)
+def delete_match(
+    match_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    match_obj = db.query(Match).filter(Match.id == match_id, Match.user_id == current_user.id).first()
+    if not match_obj:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Match record not found")
+    db.delete(match_obj)
+    db.commit()
+    return {"deleted": True, "id": match_id}

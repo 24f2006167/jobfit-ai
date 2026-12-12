@@ -1,52 +1,77 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
-import { apiSearchCorpus, apiCreateMatch, apiFetchLiveJobs } from '@/lib/api';
-import { Briefcase, Sparkles, CheckCircle2, ArrowRight, RefreshCw, Zap, Target, ShieldCheck, MapPin, Calendar, Clock, ExternalLink, Globe, Filter } from 'lucide-react';
+import { motion } from 'framer-motion';
+import { apiSearchCorpus, apiCreateMatch, apiFetchLiveJobs, isSafeHttpUrl } from '@/lib/api';
+import { EASE_EDITORIAL } from '@/components/MotionProvider';
+import {
+  Briefcase,
+  ArrowRight,
+  RefreshCw,
+  MapPin,
+  Calendar,
+  Clock,
+  ExternalLink,
+  Search,
+  AlertCircle,
+  FileText,
+  SlidersHorizontal,
+  CheckCircle2,
+} from 'lucide-react';
 
 interface CorpusJobFeedProps {
   resumeId: number | null;
+  onCorpusLoaded?: (count: number) => void;
 }
 
-export default function CorpusJobFeed({ resumeId }: CorpusJobFeedProps) {
+export default function CorpusJobFeed({ resumeId, onCorpusLoaded }: CorpusJobFeedProps) {
   const router = useRouter();
   const [corpusMatches, setCorpusMatches] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
   const [fetchingLive, setFetchingLive] = useState(false);
+  const [error, setError] = useState('');
   const [processingMatchJobId, setProcessingMatchJobId] = useState<number | null>(null);
 
-  // Filters State
+  const [searchQuery, setSearchQuery] = useState('');
   const [locationFilter, setLocationFilter] = useState<'all' | 'india' | 'global'>('all');
   const [expFilter, setExpFilter] = useState<'all' | 'entry' | 'mid' | 'senior'>('all');
 
-  useEffect(() => {
-    if (resumeId) {
-      loadCorpusFeed(resumeId);
-    }
-  }, [resumeId]);
-
-  const loadCorpusFeed = async (rid: number) => {
+  const loadCorpusFeed = useCallback(async (rid: number) => {
     setLoading(true);
+    setError('');
     try {
       const data = await apiSearchCorpus(rid);
       setCorpusMatches(data);
-    } catch (e) {
-      console.error('Failed to search corpus:', e);
+      onCorpusLoaded?.(data.length);
+    } catch (e: any) {
+      setError(e.message || 'Failed to rank live jobs.');
     } finally {
       setLoading(false);
     }
-  };
+  }, [onCorpusLoaded]);
+
+  useEffect(() => {
+    if (!resumeId) return;
+    let active = true;
+    Promise.resolve().then(() => {
+      if (active) void loadCorpusFeed(resumeId);
+    });
+    return () => {
+      active = false;
+    };
+  }, [resumeId, loadCorpusFeed]);
 
   const handleFetchLiveJobs = async () => {
     setFetchingLive(true);
+    setError('');
     try {
       await apiFetchLiveJobs();
       if (resumeId) {
         await loadCorpusFeed(resumeId);
       }
-    } catch (e) {
-      console.error('Failed to fetch live jobs:', e);
+    } catch (e: any) {
+      setError(e.message || 'Could not sync live job feeds.');
     } finally {
       setFetchingLive(false);
     }
@@ -55,300 +80,324 @@ export default function CorpusJobFeed({ resumeId }: CorpusJobFeedProps) {
   const handleDeepMatch = async (jobId: number) => {
     if (!resumeId) return;
     setProcessingMatchJobId(jobId);
+    setError('');
     try {
       const match = await apiCreateMatch(resumeId, jobId);
       router.push(`/matches/${match.id}`);
-    } catch (e) {
-      console.error('Failed to trigger match:', e);
+    } catch (e: any) {
+      setError(e.message || 'Failed to trigger match analysis.');
       setProcessingMatchJobId(null);
     }
   };
 
-  // Filter items based on Location & Experience Level
-  const filteredMatches = corpusMatches.filter((item) => {
-    const j = item.job;
-    const country = (j.country || '').toLowerCase();
-    const location = (j.location || '').toLowerCase();
-    const company = (j.company || '').toLowerCase();
-    const title = (j.title || '').toLowerCase();
-    const exp = (j.experience_level || '').toLowerCase();
+  const filteredMatches = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return corpusMatches.filter((item) => {
+      const j = item.job;
+      const country = (j.country || '').toLowerCase();
+      const location = (j.location || '').toLowerCase();
+      const company = (j.company || '').toLowerCase();
+      const title = (j.title || '').toLowerCase();
+      const desc = (j.description || '').toLowerCase();
+      const exp = (j.experience_level || '').toLowerCase();
 
-    // Location filter
-    if (locationFilter === 'india') {
-      const isIndia = country === 'india' || 
-                      location.includes('india') || 
-                      location.includes('bengaluru') || 
-                      location.includes('bangalore') || 
-                      location.includes('hyderabad') || 
-                      location.includes('gurgaon') || 
-                      location.includes('mumbai') || 
-                      location.includes('pune') || 
-                      location.includes('delhi') || 
-                      location.includes('noida') ||
-                      company.includes('india') ||
-                      title.includes('india');
-      if (!isIndia) return false;
-    }
-    if (locationFilter === 'global') {
-      const isIndia = country === 'india' || location.includes('india');
-      if (isIndia) return false;
-    }
+      if (q) {
+        const normalizedQ = q === 'indian' ? 'india' : q;
+        const hitsQuery =
+          title.includes(normalizedQ) ||
+          company.includes(normalizedQ) ||
+          location.includes(normalizedQ) ||
+          country.includes(normalizedQ) ||
+          desc.includes(normalizedQ);
+        if (!hitsQuery) return false;
+      }
 
-    // Experience filter
-    if (expFilter === 'entry' && !exp.includes('entry') && !exp.includes('fresher') && !exp.includes('junior') && !title.includes('fresh') && !title.includes('junior') && !title.includes('sde 1')) return false;
-    if (expFilter === 'mid' && !exp.includes('mid')) return false;
-    if (expFilter === 'senior' && !exp.includes('senior') && !title.includes('senior') && !title.includes('lead')) return false;
+      if (locationFilter === 'india') {
+        if (country !== 'india') return false;
+      } else if (locationFilter === 'global') {
+        if (country === 'india') return false;
+      }
 
-    return true;
-  });
+      if (
+        expFilter === 'entry' &&
+        !exp.includes('entry') &&
+        !exp.includes('fresher') &&
+        !exp.includes('junior') &&
+        !title.includes('junior') &&
+        !title.includes('intern')
+      ) {
+        return false;
+      }
+      if (expFilter === 'mid' && !exp.includes('mid')) {
+        return false;
+      }
+      if (
+        expFilter === 'senior' &&
+        !exp.includes('senior') &&
+        !title.includes('senior') &&
+        !title.includes('staff') &&
+        !title.includes('lead')
+      ) {
+        return false;
+      }
 
-  const getStrengthBadge = (rating: string, score: number) => {
+      return true;
+    });
+  }, [corpusMatches, searchQuery, locationFilter, expFilter]);
+
+  const getScoreBadge = (rating: string, score: number) => {
     if (score >= 75) {
       return (
-        <span className="px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs font-bold flex items-center gap-1.5">
-          <CheckCircle2 className="w-3.5 h-3.5" />
-          {rating} ({Math.round(score)}%)
+        <span className="px-2.5 py-1 rounded-md bg-emerald-500/10 border border-emerald-500/25 text-emerald-300 text-xs font-semibold tabular-nums">
+          {Math.round(score)}% · {rating}
         </span>
       );
     }
     if (score >= 50) {
       return (
-        <span className="px-3 py-1 rounded-full bg-amber-500/10 border border-amber-500/20 text-amber-400 text-xs font-bold flex items-center gap-1.5">
-          <Zap className="w-3.5 h-3.5" />
-          {rating} ({Math.round(score)}%)
+        <span className="px-2.5 py-1 rounded-md bg-amber-500/10 border border-amber-500/25 text-amber-300 text-xs font-semibold tabular-nums">
+          {Math.round(score)}% · {rating}
         </span>
       );
     }
     return (
-      <span className="px-3 py-1 rounded-full bg-rose-500/10 border border-rose-500/20 text-rose-400 text-xs font-bold">
-        {rating} ({Math.round(score)}%)
+      <span className="px-2.5 py-1 rounded-md bg-rose-500/10 border border-rose-500/25 text-rose-300 text-xs font-semibold tabular-nums">
+        {Math.round(score)}% · {rating}
       </span>
     );
   };
 
   if (!resumeId) {
     return (
-      <div className="glass-panel p-8 rounded-3xl text-center space-y-3 border border-slate-800">
-        <Sparkles className="w-8 h-8 text-blue-400 mx-auto" />
-        <p className="text-slate-300 text-sm font-medium">Upload or select a resume above to automatically scan & rank live jobs in the corpus!</p>
+      <div className="panel-card p-10 text-center space-y-2.5">
+        <FileText className="w-8 h-8 text-teal-400 mx-auto" />
+        <h3 className="text-base font-semibold text-white">
+          Upload or select a resume above to rank real live job openings
+        </h3>
+        <p className="text-xs text-zinc-400 max-w-md mx-auto">
+          Scores verified openings from official Greenhouse &amp; Lever India career boards plus RemoteOK, Jobicy, Remotive, and Arbeitnow.
+        </p>
       </div>
     );
   }
 
   return (
-    <div className="space-y-6">
-      {/* Feed Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+    <div className="space-y-5">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h2 className="text-xl font-bold text-white flex items-center gap-2">
-            <Globe className="w-5 h-5 text-indigo-400 animate-spin" />
-            Live MNC & Tech Job Matches for Your Resume
+          <h2 className="text-lg font-bold text-white tracking-tight">
+            Verified Live Job Matches ({filteredMatches.length} of {corpusMatches.length})
           </h2>
-          <p className="text-xs text-slate-400">Scanned & ranked via Hybrid RRF Engine</p>
+          <p className="text-xs text-zinc-400">
+            Official company ATS boards (Stripe, MongoDB, Databricks, Meesho, Paytm, GitLab, Groww) &amp; public tech feeds · Ranked by RRF
+          </p>
         </div>
 
         <div className="flex items-center gap-2">
           <button
+            type="button"
             onClick={handleFetchLiveJobs}
             disabled={fetchingLive}
-            className="px-3.5 py-1.5 rounded-xl bg-indigo-600/20 border border-indigo-500/30 text-indigo-300 hover:text-white text-xs font-semibold flex items-center gap-1.5 transition-colors"
+            className="btn-secondary py-2 px-3.5 text-xs"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${fetchingLive ? 'animate-spin' : ''}`} />
-            {fetchingLive ? 'Fetching MNC Jobs...' : 'Fetch Live MNC Openings'}
+            <RefreshCw className={`w-3.5 h-3.5 text-teal-400 ${fetchingLive ? 'animate-spin' : ''}`} />
+            {fetchingLive ? 'Syncing Real Jobs...' : 'Sync Live Jobs'}
           </button>
-
           <button
+            type="button"
             onClick={() => loadCorpusFeed(resumeId)}
             disabled={loading}
-            className="px-3 py-1.5 rounded-xl bg-slate-900 border border-slate-800 text-xs text-slate-300 hover:text-white transition-colors"
+            className="btn-secondary py-2 px-3 text-xs"
           >
-            Refresh
+            Re-rank
           </button>
         </div>
       </div>
 
-      {/* Location & Experience Filter Toolbar */}
-      <div className="glass-panel p-4 rounded-2xl border border-slate-800 flex flex-col md:flex-row md:items-center justify-between gap-4">
-        {/* Location Filter */}
-        <div className="flex items-center gap-2 flex-wrap">
-          <span className="text-xs font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1 mr-1">
-            <MapPin className="w-3.5 h-3.5 text-rose-400" /> Location:
-          </span>
-          <button
-            onClick={() => setLocationFilter('all')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-medium transition-colors ${
-              locationFilter === 'all'
-                ? 'bg-blue-600 text-white font-bold'
-                : 'bg-slate-900 text-slate-400 hover:text-white border border-slate-800'
-            }`}
-          >
-            All Locations
-          </button>
-          <button
-            onClick={() => setLocationFilter('india')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-medium transition-colors flex items-center gap-1 ${
-              locationFilter === 'india'
-                ? 'bg-emerald-600 text-white font-bold shadow-md shadow-emerald-600/20'
-                : 'bg-slate-900 text-slate-400 hover:text-white border border-slate-800'
-            }`}
-          >
-            🇮🇳 India Jobs
-          </button>
-          <button
-            onClick={() => setLocationFilter('global')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-medium transition-colors flex items-center gap-1 ${
-              locationFilter === 'global'
-                ? 'bg-indigo-600 text-white font-bold'
-                : 'bg-slate-900 text-slate-400 hover:text-white border border-slate-800'
-            }`}
-          >
-            🌐 Global Remote
-          </button>
+      {error && (
+        <div className="p-3.5 rounded-lg bg-rose-500/10 border border-rose-500/25 text-rose-300 text-xs font-medium flex items-center gap-2">
+          <AlertCircle className="w-4 h-4 shrink-0 text-rose-400" />
+          <span>{error}</span>
+        </div>
+      )}
+
+      <div className="panel-card p-4 space-y-3">
+        <div className="relative">
+          <Search className="w-4 h-4 text-zinc-500 absolute left-3.5 top-3" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Filter by role title, company, location, or tech stack..."
+            className="input-base pl-10"
+          />
         </div>
 
-        {/* Experience Filter */}
-        <div className="flex items-center gap-2 flex-wrap">
-          <span className="text-xs font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1 mr-1">
-            <Filter className="w-3.5 h-3.5 text-indigo-400" /> Experience:
-          </span>
-          <button
-            onClick={() => setExpFilter('all')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-medium transition-colors ${
-              expFilter === 'all'
-                ? 'bg-indigo-600 text-white font-bold'
-                : 'bg-slate-900 text-slate-400 hover:text-white border border-slate-800'
-            }`}
-          >
-            All Exp
-          </button>
-          <button
-            onClick={() => setExpFilter('entry')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-medium transition-colors ${
-              expFilter === 'entry'
-                ? 'bg-emerald-600 text-white font-bold'
-                : 'bg-slate-900 text-slate-400 hover:text-white border border-slate-800'
-            }`}
-          >
-            Entry / Fresher (0-2 yrs)
-          </button>
-          <button
-            onClick={() => setExpFilter('mid')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-medium transition-colors ${
-              expFilter === 'mid'
-                ? 'bg-amber-600 text-white font-bold'
-                : 'bg-slate-900 text-slate-400 hover:text-white border border-slate-800'
-            }`}
-          >
-            Mid (2-5 yrs)
-          </button>
-          <button
-            onClick={() => setExpFilter('senior')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-medium transition-colors ${
-              expFilter === 'senior'
-                ? 'bg-purple-600 text-white font-bold'
-                : 'bg-slate-900 text-slate-400 hover:text-white border border-slate-800'
-            }`}
-          >
-            Senior (5+ yrs)
-          </button>
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pt-1">
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <span className="text-[11px] font-semibold text-zinc-400 uppercase tracking-wider flex items-center gap-1 mr-1">
+              <MapPin className="w-3.5 h-3.5 text-teal-400" /> Region:
+            </span>
+            {[
+              { id: 'all', label: 'All Locations' },
+              { id: 'india', label: 'India' },
+              { id: 'global', label: 'Global / Remote' },
+            ].map((opt) => (
+              <motion.button
+                key={opt.id}
+                type="button"
+                whileHover={{ y: -1 }}
+                whileTap={{ scale: 0.95 }}
+                onClick={() => setLocationFilter(opt.id as 'all' | 'india' | 'global')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
+                  locationFilter === opt.id
+                    ? 'bg-zinc-100 text-zinc-950 font-semibold'
+                    : 'bg-carbon-950 border border-carbon-700 text-zinc-400 hover:text-white hover:border-zinc-600'
+                }`}
+              >
+                {opt.label}
+              </motion.button>
+            ))}
+          </div>
+
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <span className="text-[11px] font-semibold text-zinc-400 uppercase tracking-wider flex items-center gap-1 mr-1">
+              <SlidersHorizontal className="w-3.5 h-3.5 text-teal-400" /> Level:
+            </span>
+            {[
+              { id: 'all', label: 'All Levels' },
+              { id: 'entry', label: 'Entry / Junior' },
+              { id: 'mid', label: 'Mid Level' },
+              { id: 'senior', label: 'Senior / Lead' },
+            ].map((opt) => (
+              <motion.button
+                key={opt.id}
+                type="button"
+                whileHover={{ y: -1 }}
+                whileTap={{ scale: 0.95 }}
+                onClick={() => setExpFilter(opt.id as 'all' | 'entry' | 'mid' | 'senior')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
+                  expFilter === opt.id
+                    ? 'bg-teal-600 text-white font-semibold'
+                    : 'bg-carbon-950 border border-carbon-700 text-zinc-400 hover:text-white hover:border-zinc-600'
+                }`}
+              >
+                {opt.label}
+              </motion.button>
+            ))}
+          </div>
         </div>
       </div>
 
       {loading ? (
-        <div className="flex flex-col items-center justify-center py-16 space-y-3">
-          <RefreshCw className="w-8 h-8 text-indigo-400 animate-spin" />
-          <p className="text-slate-400 text-xs">Scanning live MNC job postings & computing match relevance...</p>
+        <div className="panel-card p-14 text-center space-y-3">
+          <RefreshCw className="w-6 h-6 text-teal-400 animate-spin mx-auto" />
+          <p className="text-xs text-zinc-400">
+            Scoring verified job postings against your resume...
+          </p>
         </div>
       ) : filteredMatches.length === 0 ? (
-        <div className="glass-panel p-8 rounded-3xl text-center text-slate-400 text-sm space-y-3">
-          <p>No active jobs found matching the selected Location/Experience filters.</p>
+        <div className="panel-card p-10 text-center space-y-3">
+          <p className="text-sm text-zinc-400">
+            No live postings match the selected search or filter criteria.
+          </p>
           <button
-            onClick={() => { setLocationFilter('all'); setExpFilter('all'); }}
-            className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-semibold"
+            type="button"
+            onClick={() => {
+              setSearchQuery('');
+              setLocationFilter('all');
+              setExpFilter('all');
+            }}
+            className="btn-secondary text-xs py-2 px-4"
           >
             Reset Filters
           </button>
         </div>
       ) : (
-        <div className="space-y-4">
+        <div className="space-y-3.5">
           {filteredMatches.map((item, idx) => {
             const j = item.job;
-            const postDateStr = j.post_date ? new Date(j.post_date).toLocaleDateString() : 'Recent';
-            const endDateStr = j.end_date ? new Date(j.end_date).toLocaleDateString() : 'Open until filled';
+            const postDateStr = j.post_date
+              ? new Date(j.post_date).toLocaleDateString()
+              : 'Recent';
+            const endDateStr = j.end_date
+              ? new Date(j.end_date).toLocaleDateString()
+              : 'Open';
 
             return (
-              <div
+              <motion.article
                 key={j.id}
-                className="glass-panel p-6 rounded-3xl border border-slate-800 hover:border-slate-700 transition-all space-y-4 shadow-lg group"
+                initial={{ opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{
+                  duration: 0.28,
+                  delay: Math.min(idx * 0.035, 0.28),
+                  ease: EASE_EDITORIAL,
+                }}
+                whileHover={{ y: -2 }}
+                className="panel-card p-5 sm:p-6 space-y-4 hover:border-zinc-600 transition-colors"
               >
-                {/* Header & Badges */}
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                  <div className="space-y-1">
+                <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
+                  <div className="space-y-1.5 min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className="text-xs font-bold text-indigo-400">#{idx + 1} Best Fit</span>
-                      <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-[11px] font-bold flex items-center gap-1">
-                        <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
-                        LIVE JOB
+                      <span className="font-mono text-xs font-bold text-teal-400 tabular-nums">
+                        #{idx + 1}
                       </span>
-                      {j.country === 'India' && (
-                        <span className="px-2.5 py-0.5 rounded-full bg-emerald-600/20 border border-emerald-500/30 text-emerald-300 text-[11px] font-bold">
-                          🇮🇳 India Posting
-                        </span>
-                      )}
-                      <span className="px-2.5 py-0.5 rounded-full bg-purple-500/10 border border-purple-500/20 text-purple-300 text-[11px] font-medium">
-                        {j.experience_level || 'Entry Level'}
+                      <span className="px-2 py-0.5 rounded-md bg-teal-500/10 border border-teal-500/25 text-teal-300 text-[11px] font-medium inline-flex items-center gap-1">
+                        <CheckCircle2 className="w-3 h-3" />
+                        {j.source || 'Live Feed'}
+                      </span>
+                      <span className="px-2 py-0.5 rounded-md bg-carbon-850 border border-carbon-700 text-zinc-300 text-[11px] font-medium">
+                        {j.experience_level || 'Mid Level'}
+                      </span>
+                      <span className="px-2 py-0.5 rounded-md bg-carbon-850 border border-carbon-700 text-zinc-400 text-[11px] font-medium">
+                        {j.country || 'Global'}
                       </span>
                     </div>
 
-                    <h3 className="text-lg font-bold text-white group-hover:text-indigo-300 transition-colors">
+                    <h3 className="text-base sm:text-lg font-bold text-white tracking-tight">
                       {j.title}
                     </h3>
 
-                    <div className="flex flex-wrap items-center gap-3 text-xs text-slate-400">
-                      <span className="font-semibold text-slate-300 flex items-center gap-1">
-                        <Briefcase className="w-3.5 h-3.5 text-blue-400" />
-                        {j.company || 'MNC'}
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-zinc-400">
+                      <span className="font-semibold text-zinc-200 flex items-center gap-1.5">
+                        <Briefcase className="w-3.5 h-3.5 text-teal-400" />
+                        {j.company}
                       </span>
-                      <span className="flex items-center gap-1 text-slate-400">
-                        <MapPin className="w-3.5 h-3.5 text-rose-400" />
+                      <span className="flex items-center gap-1">
+                        <MapPin className="w-3.5 h-3.5 text-zinc-500" />
                         {j.location || 'Remote'}
                       </span>
-                      <span className="flex items-center gap-1 text-slate-400">
-                        <Calendar className="w-3.5 h-3.5 text-indigo-400" />
+                      <span className="flex items-center gap-1">
+                        <Calendar className="w-3.5 h-3.5 text-zinc-500" />
                         Posted: {postDateStr}
                       </span>
-                      <span className="flex items-center gap-1 text-amber-400 font-medium">
-                        <Clock className="w-3.5 h-3.5" />
-                        Deadline: {endDateStr}
+                      <span className="flex items-center gap-1">
+                        <Clock className="w-3.5 h-3.5 text-zinc-500" />
+                        Active until: {endDateStr}
                       </span>
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-3 shrink-0">
-                    {getStrengthBadge(item.strength_rating, item.match_score)}
-                    
-                    <span className="px-3 py-1 rounded-full bg-blue-500/10 border border-blue-500/20 text-blue-400 text-xs font-medium flex items-center gap-1">
-                      <ShieldCheck className="w-3.5 h-3.5" />
+                  <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                    {getScoreBadge(item.strength_rating, item.match_score)}
+                    <span className="px-2.5 py-1 rounded-md bg-carbon-850 border border-carbon-700 text-zinc-200 text-xs font-semibold font-mono tabular-nums">
                       ATS {Math.round(item.ats_score)}%
                     </span>
                   </div>
                 </div>
 
-                {/* Job Description snippet */}
-                <p className="text-xs text-slate-300 line-clamp-3 bg-slate-950/50 p-3.5 rounded-xl border border-slate-900 leading-relaxed">
+                <p className="text-xs text-zinc-300 line-clamp-3 panel-well p-3.5 leading-relaxed">
                   {j.description}
                 </p>
 
-                {/* Missing Skill Gaps */}
                 {item.missing_skills?.length > 0 && (
                   <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                    <span className="text-slate-500 font-medium mr-1 flex items-center gap-1">
-                      <Target className="w-3.5 h-3.5 text-rose-400" /> Skill Gaps:
-                    </span>
+                    <span className="text-zinc-500 font-medium mr-1">Missing skills:</span>
                     {item.missing_skills.map((sk: string, skIdx: number) => (
                       <span
                         key={skIdx}
-                        className="px-2.5 py-0.5 rounded-lg bg-rose-500/10 border border-rose-500/20 text-rose-300 text-[11px]"
+                        className="px-2 py-0.5 rounded-md bg-rose-500/10 border border-rose-500/25 text-rose-300 text-[11px] font-mono"
                       >
                         + {sk}
                       </span>
@@ -356,32 +405,34 @@ export default function CorpusJobFeed({ resumeId }: CorpusJobFeedProps) {
                   </div>
                 )}
 
-                {/* Bottom Actions */}
-                <div className="pt-2 flex flex-wrap items-center justify-between gap-3 border-t border-slate-800/60">
-                  {j.url ? (
+                <div className="pt-3 border-t border-carbon-800 flex flex-wrap items-center justify-between gap-3">
+                  {isSafeHttpUrl(j.url) ? (
                     <a
-                      href={j.url}
+                      href={j.url!}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-300 hover:text-white text-xs font-medium transition-colors inline-flex items-center gap-1.5"
+                      className="btn-secondary py-2 px-3.5 text-xs"
                     >
-                      <ExternalLink className="w-3.5 h-3.5 text-blue-400" />
-                      Apply on {j.company || 'Official Portal'}
+                      <ExternalLink className="w-3.5 h-3.5 text-teal-400" />
+                      Official Job Post ({j.company || j.source})
                     </a>
                   ) : (
-                    <span className="text-xs text-slate-500">Live Posting</span>
+                    <span className="text-xs text-zinc-500">Custom Posting</span>
                   )}
 
                   <button
+                    type="button"
                     onClick={() => handleDeepMatch(j.id)}
                     disabled={processingMatchJobId === j.id}
-                    className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs transition-all shadow-md shadow-indigo-600/20 flex items-center gap-2 disabled:opacity-50"
+                    className="btn-primary py-2 px-4 text-xs"
                   >
-                    {processingMatchJobId === j.id ? 'Generating Analysis...' : 'Deep Precision Match & AI Report'}
-                    <ArrowRight className="w-4 h-4" />
+                    {processingMatchJobId === j.id
+                      ? 'Generating Report...'
+                      : 'Open Match Report'}
+                    <ArrowRight className="w-3.5 h-3.5" />
                   </button>
                 </div>
-              </div>
+              </motion.article>
             );
           })}
         </div>

@@ -5,15 +5,21 @@ from sqlalchemy.orm import Session
 import pypdf
 
 from app.database import get_db
+from app.config import settings
 from app.models.user import User
 from app.models.resume import Resume
 from app.core.security import get_optional_current_user
+from app.core.rate_limit import rate_limit
 from app.schemas.ats import ATSCheckRequest, ATSCheckResponse
 from app.services.ats_engine import analyze_ats_compliance
 
 router = APIRouter(prefix="/ats", tags=["ats"])
 
-@router.post("/evaluate", response_model=ATSCheckResponse)
+@router.post(
+    "/evaluate",
+    response_model=ATSCheckResponse,
+    dependencies=[Depends(rate_limit("ats_evaluate", lambda: settings.PUBLIC_ATS_RATE_LIMIT_PER_MIN))],
+)
 def evaluate_resume_ats(
     request: ATSCheckRequest,
     db: Session = Depends(get_db),
@@ -40,25 +46,46 @@ def evaluate_resume_ats(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Please provide a valid resume or paste your resume text to evaluate."
         )
+    if len(raw_text) > settings.MAX_TEXT_LENGTH:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail="Resume text exceeds the maximum allowed length."
+        )
 
     analysis_result = analyze_ats_compliance(raw_text, request.target_role)
     return analysis_result
 
-@router.post("/upload-evaluate", response_model=ATSCheckResponse)
+@router.post(
+    "/upload-evaluate",
+    response_model=ATSCheckResponse,
+    dependencies=[Depends(rate_limit("ats_upload", lambda: settings.PUBLIC_ATS_RATE_LIMIT_PER_MIN))],
+)
 async def upload_and_evaluate_resume_ats(
     file: UploadFile = File(...),
     target_role: Optional[str] = Form(None)
 ):
-    if not file.filename.endswith((".pdf", ".txt")):
+    filename = (file.filename or "").lower()
+    if not filename.endswith((".pdf", ".txt")):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Only PDF (.pdf) and Text (.txt) files are supported."
         )
 
-    content = await file.read()
+    content = await file.read(settings.MAX_UPLOAD_BYTES + 1)
+    if len(content) > settings.MAX_UPLOAD_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail="Uploaded file exceeds the 5 MB size limit."
+        )
+
     raw_text = ""
 
-    if file.filename.endswith(".pdf"):
+    if filename.endswith(".pdf"):
+        if not content.lstrip().startswith(b"%PDF-"):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid PDF file header."
+            )
         try:
             pdf_file = io.BytesIO(content)
             reader = pypdf.PdfReader(pdf_file)
@@ -68,10 +95,10 @@ async def upload_and_evaluate_resume_ats(
                 if txt:
                     extracted_pages.append(txt)
             raw_text = "\n".join(extracted_pages).strip()
-        except Exception as e:
+        except Exception:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Could not parse PDF content: {str(e)}"
+                detail="Could not parse PDF content."
             )
     else:
         raw_text = content.decode("utf-8", errors="ignore").strip()
@@ -80,6 +107,11 @@ async def upload_and_evaluate_resume_ats(
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Could not extract readable text from the uploaded resume."
+        )
+    if len(raw_text) > settings.MAX_TEXT_LENGTH:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail="Extracted resume text exceeds the maximum allowed length."
         )
 
     analysis_result = analyze_ats_compliance(raw_text, target_role)
