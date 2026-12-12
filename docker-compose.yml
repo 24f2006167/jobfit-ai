@@ -30,7 +30,8 @@ services:
     environment:
       - DATABASE_URL=postgresql://postgres:postgrespassword@postgres:5432/jobfit
       - REDIS_URL=redis://redis:6379/0
-      - SECRET_KEY=super-secret-jwt-key-jobfit-ai-2026
+      - SECRET_KEY=${SECRET_KEY:-dev-docker-secret-change-in-production}
+      - ENVIRONMENT=${ENVIRONMENT:-development}
       - LLM_API_KEY=${LLM_API_KEY:-}
       - LLM_BASE_URL=${LLM_BASE_URL:-https://api.openai.com/v1}
       - LLM_MODEL=${LLM_MODEL:-gpt-4o-mini}
@@ -50,7 +51,8 @@ services:
     environment:
       - DATABASE_URL=postgresql://postgres:postgrespassword@postgres:5432/jobfit
       - REDIS_URL=redis://redis:6379/0
-      - SECRET_KEY=super-secret-jwt-key-jobfit-ai-2026
+      - SECRET_KEY=${SECRET_KEY:-dev-docker-secret-change-in-production}
+      - ENVIRONMENT=${ENVIRONMENT:-development}
       - LLM_API_KEY=${LLM_API_KEY:-}
       - LLM_BASE_URL=${LLM_BASE_URL:-https://api.openai.com/v1}
       - LLM_MODEL=${LLM_MODEL:-gpt-4o-mini}
